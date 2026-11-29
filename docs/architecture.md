@@ -133,11 +133,12 @@ flowchart TB
 
 ## 5. 数据模型
 
-核心表（MVP）：`users` / `conversations` / `messages` / `transcripts` / `files`。
+核心表（MVP）：`users` / `videos` / `transcripts` / `conversations` / `messages` / `files`。
 
-- 关系：`users → conversations → messages`；`conversations ↔ transcripts`（一对一）；`conversations → files`。
-- `messages.content` 用 **JSONB** 存内容块数组（text / thinking / toolCall）。
+- 视频分析全局共享：`videos`（按 `source_key` 唯一）1—1 `transcripts`、自带 `summary`；`videos` 1—N `files`。
+- 会话归属用户、指向视频：`conversations`（`user_id`，`video_id` 可空=纯聊天）1—N `messages`；同一视频可多会话，不同用户各自会话互不可见。
+- `messages.content` 存**完整消息对象**（JSONB，内含 content 块数组）。
 - 文件本体放磁盘，DB 只存路径。
-- **观测（模型/工具/token/成本）交给 Langfuse**，不重复落库；仅当需要"用量/成本统计"产品功能时，再加一张轻量 `runs`。
+- **观测交给 Langfuse**，不重复落库；需要"用量/成本统计"再加轻量 `runs`。
 
 完整的字段定义、ER 图与设计说明见 **[data-model.md](./data-model.md)**。
