@@ -1,7 +1,7 @@
-// 左栏：会话列表 + 新建会话。
+// 左栏：会话列表 + 新建（草稿式）+ 删除。
 import { apiJson } from "../api.js";
 
-export function setupConversations({ onSelect }) {
+export function setupConversations({ onSelect, onNew }) {
   const listEl = document.querySelector("#conv-list");
   const newBtn = document.querySelector("#new-chat");
 
@@ -19,13 +19,25 @@ export function setupConversations({ onSelect }) {
       return;
     }
     for (const c of conversations) {
+      const row = document.createElement("div");
+      row.className = "conv-row";
+
       const item = document.createElement("button");
       item.type = "button";
       item.className = "conv-item" + (c.id === currentId ? " active" : "");
       item.textContent = c.title || "未命名对话";
       item.title = c.title || "未命名对话";
       item.onclick = () => select(c.id);
-      listEl.append(item);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "conv-del";
+      del.title = "删除会话";
+      del.textContent = "×";
+      del.onclick = (e) => { e.stopPropagation(); remove(c.id); };
+
+      row.append(item, del);
+      listEl.append(row);
     }
   }
 
@@ -37,9 +49,19 @@ export function setupConversations({ onSelect }) {
     onSelect(conv);
   }
 
-  async function load() {
+  function setActive(id) {
+    currentId = id;
+    render();
+  }
+
+  async function fetchList() {
     const data = await apiJson("/conversations");
     conversations = data.conversations ?? [];
+  }
+
+  // 登录后首次加载：有会话则默认选第一个
+  async function load() {
+    await fetchList();
     if (conversations.length && !conversations.some((c) => c.id === currentId)) {
       select(conversations[0].id);
     } else {
@@ -47,12 +69,29 @@ export function setupConversations({ onSelect }) {
     }
   }
 
-  newBtn.onclick = async () => {
-    const title = "对话 " + new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  // 新建会话（标题由首条消息给出），创建后刷新列表并高亮
+  async function create(title) {
     const data = await apiJson("/conversations", { method: "POST", body: { title } });
-    await load();
-    select(data.conversation.id);
-  };
+    await fetchList();
+    setActive(data.conversation.id);
+    return data.conversation;
+  }
 
-  return { load };
+  async function remove(id) {
+    if (!confirm("删除这个会话？")) return;
+    await apiJson(`/conversations/${id}`, { method: "DELETE" });
+    const wasCurrent = id === currentId;
+    if (wasCurrent) currentId = null;
+    await fetchList();
+    if (wasCurrent) {
+      if (conversations.length) select(conversations[0].id);
+      else { render(); onSelect(null); }
+    } else {
+      render();
+    }
+  }
+
+  newBtn.onclick = () => onNew();
+
+  return { load, create, setActive };
 }

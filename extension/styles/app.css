@@ -120,3 +120,23 @@ details.msg.tool > summary::-webkit-details-marker { display: none; }
 .chat-send { border: none; border-radius: 9px; background: var(--accent); color: var(--accent-ink); padding: 9px 12px; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; transition: filter 0.16s ease-out, opacity 0.16s ease-out; }
 .chat-send:hover { filter: brightness(1.06); }
 .chat-send:disabled { opacity: 0.55; cursor: default; }
+
+/* 会话行 + 删除按钮 */
+.conv-row { display: flex; align-items: center; border-radius: 8px; transition: background 0.14s ease-out; }
+.conv-row:hover { background: rgba(20, 23, 28, 0.05); }
+.conv-item { flex: 1; min-width: 0; }
+.conv-item:hover { background: transparent; }
+.conv-del {
+  opacity: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: opacity 0.14s ease-out, color 0.14s ease-out;
+}
+.conv-row:hover .conv-del { opacity: 1; }
+.conv-del:hover { color: var(--danger); }

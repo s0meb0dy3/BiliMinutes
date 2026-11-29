@@ -13,10 +13,34 @@ const logoutBtn = document.querySelector("#logout");
 const tabSummary = document.querySelector("#tab-summary");
 const tabTranscript = document.querySelector("#tab-transcript");
 
-const chatView = createChatView({ titleEl: rightTitle, bodyEl: rightBody });
-
 let current = null; // 当前会话
 let view = "chat"; // chat | summary | transcript
+
+let convView; // 稍后赋值（chatView 用它的 create）
+
+const chatView = createChatView({
+  titleEl: rightTitle,
+  bodyEl: rightBody,
+  // 草稿首次发送时创建会话（标题=首条消息前 16 字）
+  onCreateConversation: async (title) => {
+    const conv = await convView.create(title);
+    current = conv;
+    return conv;
+  },
+});
+
+convView = setupConversations({
+  onSelect: (conv) => {
+    current = conv;
+    showView("chat");
+  },
+  onNew: () => {
+    current = null;
+    view = "chat";
+    applyTabs();
+    chatView.openDraft();
+  },
+});
 
 function showAuth() {
   appEl.hidden = true;
@@ -54,13 +78,6 @@ function showView(next) {
   showEmpty("需要视频分析后才有逐字稿（MVP-2）");
 }
 
-const convView = setupConversations({
-  onSelect: (conv) => {
-    current = conv;
-    showView("chat");
-  },
-});
-
 async function showApp() {
   const { user } = await apiJson("/auth/me");
   meEmail.textContent = user.email;
@@ -68,8 +85,11 @@ async function showApp() {
   authEl.hidden = true;
   appEl.hidden = false;
   current = null;
+  view = "chat";
+  applyTabs();
   chatView.close();
-  showView("chat");
+  showEmpty("从左侧选择或新建一个会话");
+  rightTitle.textContent = "选择一个会话";
   await convView.load();
 }
 

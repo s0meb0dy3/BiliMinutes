@@ -1,22 +1,25 @@
-// 右栏聊天：拉历史消息渲染 + 发送消息（SSE 流式：思考/正文/工具）。
+// 右栏聊天：草稿/历史渲染 + 发送（SSE 流式：思考/正文/工具）。
 import { apiFetch, apiJson } from "../api.js";
 import { renderMarkdown } from "../lib/markdown.js";
 
-export function createChatView({ titleEl, bodyEl }) {
+function makeTitle(text) {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t) return "新对话";
+  return t.length > 16 ? t.slice(0, 16) + "…" : t;
+}
+
+export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
   let conv = null;
   let abort = null;
   let sending = false;
 
-  function scrollBottom(container) {
-    container.scrollTop = container.scrollHeight;
-  }
+  const scrollBottom = (el) => { el.scrollTop = el.scrollHeight; };
 
-  function blockText(content) {
-    if (typeof content === "string") return content;
-    return (content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
-  }
+  const blockText = (content) =>
+    typeof content === "string"
+      ? content
+      : (content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
 
-  // ---- 渲染一条历史消息 ----
   function addBubble(container, who, text, markdown = false) {
     const el = document.createElement("div");
     el.className = "msg " + who;
@@ -53,15 +56,8 @@ export function createChatView({ titleEl, bodyEl }) {
 
   function renderStoredMessage(container, msg) {
     if (!msg) return;
-    if (msg.role === "user") {
-      addBubble(container, "me", blockText(msg.content));
-      return;
-    }
-    if (msg.role === "toolResult") {
-      addTool(container, msg.toolName || "工具", blockText(msg.content));
-      return;
-    }
-    // assistant
+    if (msg.role === "user") return void addBubble(container, "me", blockText(msg.content));
+    if (msg.role === "toolResult") return void addTool(container, msg.toolName || "工具", blockText(msg.content));
     for (const block of msg.content ?? []) {
       if (block.type === "thinking") addThink(container, block.thinking);
       else if (block.type === "text") addBubble(container, "bot", block.text, true);
@@ -79,12 +75,25 @@ export function createChatView({ titleEl, bodyEl }) {
     }
   }
 
-  // ---- 发送（流式）----
   async function send(container, input, sendBtn) {
     const text = input.value.trim();
-    if (!text || sending || !conv) return;
+    if (!text || sending) return;
     sending = true;
     sendBtn.disabled = true;
+
+    // 草稿：首次发送才创建会话（标题 = 首条消息前 16 字）
+    if (!conv) {
+      try {
+        conv = await onCreateConversation(makeTitle(text));
+        titleEl.textContent = conv.title || "新对话";
+      } catch (err) {
+        addBubble(container, "error", "创建会话失败：" + err.message);
+        sending = false;
+        sendBtn.disabled = false;
+        return;
+      }
+    }
+
     addBubble(container, "me", text);
     input.value = "";
     scrollBottom(container);
@@ -148,7 +157,10 @@ export function createChatView({ titleEl, bodyEl }) {
           else if (msg.type === "tool") toolEls.set(msg.toolCallId, addTool(container, msg.toolName, "参数：" + JSON.stringify(msg.args ?? {})));
           else if (msg.type === "tool_end") {
             const t = toolEls.get(msg.toolCallId);
-            if (t) { t.s.textContent = `${msg.isError ? "⚠️" : "🔧"} ${msg.toolName}`; t.b.textContent = msg.result || (msg.isError ? "调用失败" : "完成"); }
+            if (t) {
+              t.s.textContent = `${msg.isError ? "⚠️" : "🔧"} ${msg.toolName}`;
+              t.b.textContent = msg.result || (msg.isError ? "调用失败" : "完成");
+            }
           } else if (msg.type === "error") addBubble(container, "error", msg.message);
         }
       }
@@ -162,11 +174,8 @@ export function createChatView({ titleEl, bodyEl }) {
     }
   }
 
-  function open(conversation) {
-    close();
-    conv = conversation;
-    titleEl.textContent = conversation.title || "未命名对话";
-
+  // 构建消息区 + 输入框，返回 ui
+  function build() {
     bodyEl.replaceChildren();
     const messages = document.createElement("div");
     messages.className = "chat-messages";
@@ -187,9 +196,23 @@ export function createChatView({ titleEl, bodyEl }) {
     input.onkeydown = (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); composer.requestSubmit(); }
     };
-
-    loadHistory(messages, conversation.id);
     input.focus();
+    return { messages, input };
+  }
+
+  function open(conversation) {
+    close();
+    conv = conversation;
+    titleEl.textContent = conversation.title || "未命名对话";
+    const { messages } = build();
+    loadHistory(messages, conversation.id);
+  }
+
+  function openDraft() {
+    close();
+    conv = null;
+    titleEl.textContent = "新对话";
+    build();
   }
 
   function close() {
@@ -199,5 +222,5 @@ export function createChatView({ titleEl, bodyEl }) {
     bodyEl.replaceChildren();
   }
 
-  return { open, close };
+  return { open, openDraft, close };
 }

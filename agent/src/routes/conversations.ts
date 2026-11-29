@@ -53,4 +53,19 @@ export async function conversationsRoutes(app: FastifyInstance) {
 
     return { conversation: conv, messages: msgs };
   });
+
+  // 删除会话（校验归属；messages/transcripts/files 靠外键级联删除）
+  app.delete("/conversations/:id", { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) {
+      return reply.code(404).send({ error: { code: "not_found", message: "会话不存在" } });
+    }
+    const [conv] = await db.select({ id: conversations.id }).from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, req.userId!)))
+      .limit(1);
+    if (!conv) return reply.code(404).send({ error: { code: "not_found", message: "会话不存在" } });
+
+    await db.delete(conversations).where(eq(conversations.id, id));
+    return reply.send({ ok: true });
+  });
 }
