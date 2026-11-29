@@ -82,16 +82,29 @@ flowchart TB
 
 ---
 
-## 4. 模块拆分（原生 JS 模块）
+## 4. 目录与模块（原生 JS 模块）
 
 ```
 extension/
-├── api.js         # fetch 封装：带 token、统一 401、SSE 读取
-├── auth.js        # 登录/注册页（门卫）
-├── sidebar.js     # 左栏：会话列表 + 新建 + 总结/转写入口 + 退出
-├── chat.js        # 右栏·聊天：渲染历史 + 流式追加
-├── views.js       # 右栏·总结/转写（MVP-2，先占位）
-└── sidepanel.js   # 总控：登录门卫、布局、currentConversationId / currentView
+├── manifest.json
+├── background.js            # service worker（点图标开侧栏）
+├── sidepanel.html           # 唯一页面入口
+├── styles/
+│   ├── tokens.css           # 主题令牌（换配色只改这里）
+│   ├── base.css             # 重置 / 基础排版 / 共享小部件
+│   ├── auth.css             # 登录/注册视图
+│   └── app.css              # 主界面（左栏/右栏/聊天）样式
+├── src/
+│   ├── main.js              # 入口 + 状态机（登录门卫、currentView、currentConversationId）
+│   ├── api.js               # fetch 封装：token、统一 401、SSE 读取
+│   ├── lib/
+│   │   └── markdown.js      # Markdown 渲染
+│   └── views/
+│       ├── auth.js          # 登录/注册视图（已实现）
+│       ├── conversations.js # 左栏会话列表 + 新建（待做）
+│       ├── chat.js          # 右栏聊天（待做）
+│       └── reader.js        # 右栏总结/转写（MVP-2）
+└── icons/
 ```
 
 ---

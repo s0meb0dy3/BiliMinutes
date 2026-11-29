@@ -1,0 +1,61 @@
+/* 登录 / 注册视图 */
+.auth {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 26px;
+  padding: 28px 24px;
+}
+
+.auth-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: rise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#auth-title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.auth-sub { margin: -8px 0 4px; color: var(--muted); font-size: var(--fs-sm); }
+
+#auth-form { display: flex; flex-direction: column; gap: 14px; }
+
+.field { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
+.field input {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 12px;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  transition: border-color 0.16s ease-out, box-shadow 0.16s ease-out;
+}
+.field input::placeholder { color: #9aa0aa; }
+.field input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(47, 75, 255, 0.16);
+}
+
+.btn-primary {
+  margin-top: 4px;
+  padding: 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--fs-body);
+  font-weight: 650;
+  cursor: pointer;
+  transition: filter 0.16s ease-out, opacity 0.16s ease-out;
+}
+.btn-primary:hover { filter: brightness(1.06); }
+.btn-primary:disabled { opacity: 0.55; cursor: default; }
+
+.form-error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }

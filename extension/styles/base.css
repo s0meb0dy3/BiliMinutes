@@ -1,0 +1,44 @@
+/* 基础：重置、全局排版、共享小部件 */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+
+/* 品牌 */
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark { display: inline-flex; color: var(--accent); }
+.brand-name { font-weight: 700; font-size: var(--fs-title); letter-spacing: -0.02em; }
+.brand-sm .brand-name { font-size: var(--fs-body); font-weight: 700; }
+
+/* 文本按钮 */
+.link-btn {
+  align-self: flex-start;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: color 0.16s ease-out;
+}
+.link-btn:hover { color: var(--ink); }
+
+.muted { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

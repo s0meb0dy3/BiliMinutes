@@ -1,0 +1,45 @@
+// API 封装：基址、token 存取、统一请求（自动带 token；带 token 的 401 视为登录失效）。
+export const API_BASE = "http://127.0.0.1:3100";
+
+const TOKEN_KEY = "vt_token";
+
+export async function getToken() {
+  const v = await chrome.storage.local.get(TOKEN_KEY);
+  return v[TOKEN_KEY] ?? null;
+}
+export async function setToken(token) {
+  await chrome.storage.local.set({ [TOKEN_KEY]: token });
+}
+export async function clearToken() {
+  await chrome.storage.local.remove(TOKEN_KEY);
+}
+
+export class Unauthorized extends Error {}
+
+// 返回原始 Response，调用方自己决定怎么读。
+export async function apiFetch(path, { method = "GET", body, signal } = {}) {
+  const token = await getToken();
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    signal,
+    headers: {
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  // 只有“已登录还 401”才当作登录失效（登录接口本身 401 是密码错）
+  if (res.status === 401 && token) {
+    await clearToken();
+    throw new Unauthorized("登录已失效，请重新登录");
+  }
+  return res;
+}
+
+// 常用：拿 JSON；非 2xx 抛错（带后端错误信息）。
+export async function apiJson(path, opts) {
+  const res = await apiFetch(path, opts);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error?.message ?? `请求失败（HTTP ${res.status}）`);
+  return data;
+}

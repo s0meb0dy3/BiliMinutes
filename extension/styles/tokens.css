@@ -1,0 +1,15 @@
+/* 主题令牌（换配色只改这里） */
+:root {
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --ink: #14171c;
+  --muted: #68707c;
+  --line: #e4e7ec;
+  --accent: #2f4bff;
+  --accent-ink: #ffffff;
+  --danger: #d92d20;
+
+  --fs-sm: 13px;
+  --fs-body: 14px;
+  --fs-title: 20px;
+}

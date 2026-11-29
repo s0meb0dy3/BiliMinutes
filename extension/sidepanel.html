@@ -4,31 +4,70 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>VideoTrace</title>
-  <link rel="stylesheet" href="sidepanel.css">
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/auth.css">
+  <link rel="stylesheet" href="styles/app.css">
 </head>
 <body>
-  <nav class="tabs">
-    <button class="tab active" data-view="summary">总结</button>
-    <button class="tab" data-view="transcript">转写</button>
-    <button class="tab" data-view="agent">Agent</button>
-  </nav>
+  <!-- 未登录：登录 / 注册 -->
+  <section id="auth" class="auth">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5.5v13l11-6.5-11-6.5z" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-name">VideoTrace</span>
+    </div>
 
-  <main>
-    <section id="summary" class="view"></section>
-    <section id="transcript" class="view" hidden></section>
-    <section id="agent" class="view" hidden>
-      <div class="agent-header">
-        <span>对话</span>
-        <button id="newchat" title="开始新对话">＋ 新对话</button>
-      </div>
-      <div id="messages"></div>
-      <div class="composer">
-        <input id="input" placeholder="输入消息…" />
-        <button id="send">发送</button>
-      </div>
-    </section>
-  </main>
+    <div class="auth-body">
+      <h1 id="auth-title">登录</h1>
+      <p class="auth-sub">登录后开始分析视频</p>
 
-  <script type="module" src="sidepanel.js"></script>
+      <form id="auth-form" novalidate>
+        <label class="field">
+          <span>邮箱</span>
+          <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required>
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="password" type="password" autocomplete="current-password" placeholder="至少 8 位" minlength="8" required>
+        </label>
+        <button id="auth-submit" class="btn-primary" type="submit">登录</button>
+        <p id="auth-error" class="form-error" role="alert" hidden></p>
+      </form>
+
+      <button id="auth-switch" class="link-btn" type="button">还没有账号？去注册</button>
+    </div>
+  </section>
+
+  <!-- 已登录：主界面（左栏 + 右栏） -->
+  <section id="app" class="app" hidden>
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <div class="brand brand-sm">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5.5v13l11-6.5-11-6.5z" fill="currentColor"/></svg>
+          </span>
+          <span class="brand-name">VideoTrace</span>
+        </div>
+      </div>
+      <button id="new-chat" class="new-chat" type="button">＋ 新对话</button>
+      <nav id="conv-list" class="conv-list" aria-label="会话列表"></nav>
+      <div class="sidebar-foot">
+        <p id="me-email" class="sidebar-user"></p>
+        <div class="side-tabs">
+          <button id="tab-summary" class="side-tab" type="button">总结</button>
+          <button id="tab-transcript" class="side-tab" type="button">转写</button>
+        </div>
+        <button id="logout" class="link-btn" type="button">退出</button>
+      </div>
+    </aside>
+    <main class="right">
+      <header class="right-head"><h1 id="right-title">选择一个会话</h1></header>
+      <div id="right-body" class="right-body"></div>
+    </main>
+  </section>
+
+  <script type="module" src="src/main.js"></script>
 </body>
 </html>
