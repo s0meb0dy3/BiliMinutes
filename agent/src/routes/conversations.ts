@@ -8,7 +8,7 @@ import { requireAuth } from "../middleware/auth.ts";
 
 const createBody = z.object({
   title: z.string().optional(),
-  sourceUrl: z.string().optional(),
+  videoId: z.string().uuid().optional(), // 关联视频；不传 = 纯聊天
 });
 
 export async function conversationsRoutes(app: FastifyInstance) {
@@ -20,8 +20,7 @@ export async function conversationsRoutes(app: FastifyInstance) {
     const [conv] = await db.insert(conversations).values({
       userId: req.userId!,
       title: parsed.data.title,
-      sourceUrl: parsed.data.sourceUrl,
-      status: "none",
+      videoId: parsed.data.videoId,
     }).returning();
 
     return reply.code(201).send({ conversation: conv });

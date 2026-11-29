@@ -43,3 +43,6 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# 视频/头像等运行时文件
+agent/data/

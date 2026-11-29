@@ -1,5 +1,5 @@
 {
-  "id": "a4fbcb18-ada7-4d6c-8d0f-22116e0d904d",
+  "id": "13283aa4-22ed-4f96-9e40-6857d5bc9d42",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -21,26 +21,14 @@
           "primaryKey": false,
           "notNull": true
         },
+        "video_id": {
+          "name": "video_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "title": {
           "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_url": {
-          "name": "source_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "summary": {
-          "name": "summary",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -75,6 +63,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_conversations_video_id": {
+          "name": "idx_conversations_video_id",
+          "columns": [
+            {
+              "expression": "video_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -89,6 +92,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "conversations_video_id_videos_id_fk": {
+          "name": "conversations_video_id_videos_id_fk",
+          "tableFrom": "conversations",
+          "tableTo": "videos",
+          "columnsFrom": [
+            "video_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -109,14 +125,20 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "conversation_id": {
-          "name": "conversation_id",
+        "video_id": {
+          "name": "video_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
         "kind": {
           "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "label": {
+          "name": "label",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -142,11 +164,11 @@
         }
       },
       "indexes": {
-        "idx_files_conversation_id": {
-          "name": "idx_files_conversation_id",
+        "idx_files_video_id": {
+          "name": "idx_files_video_id",
           "columns": [
             {
-              "expression": "conversation_id",
+              "expression": "video_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -159,12 +181,12 @@
         }
       },
       "foreignKeys": {
-        "files_conversation_id_conversations_id_fk": {
-          "name": "files_conversation_id_conversations_id_fk",
+        "files_video_id_videos_id_fk": {
+          "name": "files_video_id_videos_id_fk",
           "tableFrom": "files",
-          "tableTo": "conversations",
+          "tableTo": "videos",
           "columnsFrom": [
-            "conversation_id"
+            "video_id"
           ],
           "columnsTo": [
             "id"
@@ -265,8 +287,8 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "conversation_id": {
-          "name": "conversation_id",
+        "video_id": {
+          "name": "video_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -289,9 +311,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "duration_ms": {
-          "name": "duration_ms",
-          "type": "integer",
+        "speakers": {
+          "name": "speakers",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -305,12 +327,12 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "transcripts_conversation_id_conversations_id_fk": {
-          "name": "transcripts_conversation_id_conversations_id_fk",
+        "transcripts_video_id_videos_id_fk": {
+          "name": "transcripts_video_id_videos_id_fk",
           "tableFrom": "transcripts",
-          "tableTo": "conversations",
+          "tableTo": "videos",
           "columnsFrom": [
-            "conversation_id"
+            "video_id"
           ],
           "columnsTo": [
             "id"
@@ -321,11 +343,11 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "transcripts_conversation_id_unique": {
-          "name": "transcripts_conversation_id_unique",
+        "transcripts_video_id_unique": {
+          "name": "transcripts_video_id_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "conversation_id"
+            "video_id"
           ]
         }
       },
@@ -373,6 +395,83 @@
           "nullsNotDistinct": false,
           "columns": [
             "email"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.videos": {
+      "name": "videos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "source_key": {
+          "name": "source_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context": {
+          "name": "context",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "videos_source_key_unique": {
+          "name": "videos_source_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "source_key"
           ]
         }
       },

@@ -6,13 +6,18 @@ import { healthRoutes } from "./routes/health.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { conversationsRoutes } from "./routes/conversations.ts";
 import { chatRoutes } from "./routes/chat.ts";
+import { videosRoutes } from "./routes/videos.ts";
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: true, bodyLimit: 512 * 1024 * 1024 });
+
+// 音频原始二进制：作为流交给路由自己写入磁盘（不整体读进内存）
+app.addContentTypeParser("audio/mp4", (_req, payload, done) => done(null, payload));
 
 await app.register(healthRoutes);
 await app.register(authRoutes);
 await app.register(conversationsRoutes);
 await app.register(chatRoutes);
+await app.register(videosRoutes);
 
 try {
   await app.listen({ port: config.port, host: "127.0.0.1" });
