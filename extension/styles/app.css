@@ -46,22 +46,23 @@
 .conv-item:hover { background: rgba(20, 23, 28, 0.05); }
 .conv-item.active { background: rgba(47, 75, 255, 0.10); color: var(--accent); font-weight: 600; }
 
-.sidebar-foot { padding: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
-.sidebar-user { margin: 0 2px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.side-tabs { display: flex; gap: 6px; }
-.side-tab {
-  flex: 1;
-  padding: 6px;
-  border: 1px solid var(--line);
-  background: none;
-  border-radius: 8px;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-  transition: color 0.14s ease-out, border-color 0.14s ease-out;
+/* 底部用户行 */
+.user-row { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
+.avatar {
+  width: 22px; height: 22px; border-radius: 50%; flex: none;
+  background: rgba(47, 75, 255, 0.12); color: var(--accent);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700;
 }
-.side-tab:hover { color: var(--ink); }
-.side-tab.active { color: var(--accent); border-color: var(--accent); }
+.user-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.logout-icon { border: none; background: none; color: var(--muted); cursor: pointer; padding: 3px; border-radius: 6px; display: inline-flex; flex: none; transition: color 0.14s ease-out, background 0.14s ease-out; }
+.logout-icon:hover { color: var(--ink); background: rgba(20, 23, 28, 0.05); }
+
+/* 右栏顶部视图切换（分段控件） */
+.right-tabs { padding: 0 12px 10px; }
+.segmented { display: inline-flex; background: rgba(20, 23, 28, 0.06); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg { border: none; background: none; padding: 5px 10px; font-size: 12px; color: var(--muted); border-radius: 6px; cursor: pointer; font-family: inherit; transition: background 0.14s ease-out, color 0.14s ease-out; }
+.seg.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
 
 /* ---------- 右栏 ---------- */
 .right { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }

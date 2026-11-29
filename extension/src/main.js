@@ -6,25 +6,28 @@ import { createChatView } from "./views/chat.js";
 
 const authEl = document.querySelector("#auth");
 const appEl = document.querySelector("#app");
+const meAvatar = document.querySelector("#me-avatar");
 const meEmail = document.querySelector("#me-email");
 const rightTitle = document.querySelector("#right-title");
+const rightTabs = document.querySelector("#right-tabs");
 const rightBody = document.querySelector("#right-body");
 const logoutBtn = document.querySelector("#logout");
+const tabChat = document.querySelector("#tab-chat");
 const tabSummary = document.querySelector("#tab-summary");
 const tabTranscript = document.querySelector("#tab-transcript");
 
 let current = null; // 当前会话
 let view = "chat"; // chat | summary | transcript
 
-let convView; // 稍后赋值（chatView 用它的 create）
+let convView;
 
 const chatView = createChatView({
   titleEl: rightTitle,
   bodyEl: rightBody,
-  // 草稿首次发送时创建会话（标题=首条消息前 16 字）
   onCreateConversation: async (title) => {
     const conv = await convView.create(title);
     current = conv;
+    rightTabs.hidden = false;
     return conv;
   },
 });
@@ -38,6 +41,7 @@ convView = setupConversations({
     current = null;
     view = "chat";
     applyTabs();
+    rightTabs.hidden = true;
     chatView.openDraft();
   },
 });
@@ -56,6 +60,7 @@ function showEmpty(text) {
 }
 
 function applyTabs() {
+  tabChat.classList.toggle("active", view === "chat");
   tabSummary.classList.toggle("active", view === "summary");
   tabTranscript.classList.toggle("active", view === "transcript");
 }
@@ -65,9 +70,11 @@ function showView(next) {
   applyTabs();
   if (!current) {
     chatView.close();
+    rightTabs.hidden = true;
     rightTitle.textContent = "选择一个会话";
     return showEmpty("从左侧选择或新建一个会话");
   }
+  rightTabs.hidden = false;
   if (next === "chat") return chatView.open(current);
   chatView.close();
   if (next === "summary") {
@@ -80,6 +87,7 @@ function showView(next) {
 
 async function showApp() {
   const { user } = await apiJson("/auth/me");
+  meAvatar.textContent = user.email.trim().charAt(0).toUpperCase();
   meEmail.textContent = user.email;
   meEmail.title = user.email;
   authEl.hidden = true;
@@ -87,9 +95,10 @@ async function showApp() {
   current = null;
   view = "chat";
   applyTabs();
+  rightTabs.hidden = true;
   chatView.close();
-  showEmpty("从左侧选择或新建一个会话");
   rightTitle.textContent = "选择一个会话";
+  showEmpty("从左侧选择或新建一个会话");
   await convView.load();
 }
 
@@ -108,6 +117,7 @@ logoutBtn.onclick = async () => {
   await clearToken();
   showAuth();
 };
+tabChat.onclick = () => showView("chat");
 tabSummary.onclick = () => showView("summary");
 tabTranscript.onclick = () => showView("transcript");
 

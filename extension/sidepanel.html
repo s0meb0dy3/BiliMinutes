@@ -53,17 +53,23 @@
       </div>
       <button id="new-chat" class="new-chat" type="button">＋ 新对话</button>
       <nav id="conv-list" class="conv-list" aria-label="会话列表"></nav>
-      <div class="sidebar-foot">
-        <p id="me-email" class="sidebar-user"></p>
-        <div class="side-tabs">
-          <button id="tab-summary" class="side-tab" type="button">总结</button>
-          <button id="tab-transcript" class="side-tab" type="button">转写</button>
-        </div>
-        <button id="logout" class="link-btn" type="button">退出</button>
+      <div class="user-row">
+        <span id="me-avatar" class="avatar" aria-hidden="true"></span>
+        <span id="me-email" class="user-email"></span>
+        <button id="logout" class="logout-icon" type="button" title="退出登录" aria-label="退出登录">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>
+        </button>
       </div>
     </aside>
     <main class="right">
       <header class="right-head"><h1 id="right-title">选择一个会话</h1></header>
+      <div id="right-tabs" class="right-tabs" hidden>
+        <div class="segmented" role="tablist">
+          <button id="tab-chat" class="seg active" type="button">聊天</button>
+          <button id="tab-summary" class="seg" type="button">总结</button>
+          <button id="tab-transcript" class="seg" type="button">转写</button>
+        </div>
+      </div>
       <div id="right-body" class="right-body"></div>
     </main>
   </section>
