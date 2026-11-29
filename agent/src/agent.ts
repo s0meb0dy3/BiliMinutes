@@ -5,7 +5,7 @@ import { createModels } from "@earendil-works/pi-ai";
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { tools } from "./tools.ts";
 
-export function createAgent(): Agent {
+export function createAgent(messages: any[] = []): Agent {
   // 注册 DeepSeek provider；密钥由 pi-ai 自动从环境变量 DEEPSEEK_API_KEY 读取。
   const models = createModels();
   models.setProvider(deepseekProvider());
@@ -17,6 +17,7 @@ export function createAgent(): Agent {
       model,
       tools,
       thinkingLevel: "high",
+      messages,   // 历史消息（完整消息对象数组），用于恢复上下文
     },
     streamFn: models.streamSimple.bind(models),
   });

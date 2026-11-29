@@ -4,11 +4,15 @@ import { config } from "./config.ts";
 import { pool } from "./db/index.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { conversationsRoutes } from "./routes/conversations.ts";
+import { chatRoutes } from "./routes/chat.ts";
 
 const app = Fastify({ logger: true });
 
 await app.register(healthRoutes);
 await app.register(authRoutes);
+await app.register(conversationsRoutes);
+await app.register(chatRoutes);
 
 try {
   await app.listen({ port: config.port, host: "127.0.0.1" });

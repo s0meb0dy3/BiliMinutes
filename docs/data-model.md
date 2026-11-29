@@ -94,26 +94,28 @@ erDiagram
 | `id` | uuid | PK | 消息 id |
 | `conversation_id` | uuid | FK → conversations.id, not null | 属于哪个会话 |
 | `role` | text | not null | `user` / `assistant` / `toolResult` |
-| `content` | jsonb | not null | **内容块数组**（见下） |
+| `content` | jsonb | not null | **完整消息对象**（见下） |
 | `created_at` | timestamptz | not null, default now() | |
 
-`content` 是一组内容块（同一条消息里的所有块，按顺序）。**工具调用与结果靠 `id` / `toolCallId` 配对**：
+`content` 列存的是**整条完整消息对象**（恢复上下文时直接读回即可）。消息对象里的 `content` 字段才是内容块数组（text/thinking/toolCall）。工具调用与结果靠 `id` / `toolCallId` 配对：
 
 ```jsonc
-// assistant 消息：思考 + 正文 + 工具调用（带 id）
-[
-  { "type": "thinking", "thinking": "..." },
-  { "type": "text", "text": "北京今天晴……" },
-  { "type": "toolCall", "id": "call_1", "name": "web_search", "arguments": { "query": "..." } }
-]
+// user
+{ "role": "user", "content": [ { "type": "text", "text": "我叫小明" } ], "timestamp": 1735934253000 }
 
-// toolResult 消息：用同一个 id 关联（该消息 role = "toolResult"）
-[
-  { "type": "text", "text": "搜索结果……" }
-]
+// assistant（带 model/usage/stopReason 等元数据）
+{ "role": "assistant",
+  "content": [ { "type": "thinking", "thinking": "..." },
+               { "type": "text", "text": "你好，小明！" } ],
+  "api": "openai-completions", "provider": "deepseek", "model": "deepseek-flash",
+  "usage": { }, "stopReason": "stop", "timestamp": 1735934254000 }
+
+// toolResult（用 toolCallId 关联对应 toolCall）
+{ "role": "toolResult", "toolCallId": "call_1", "toolName": "web_search",
+  "content": [ { "type": "text", "text": "搜索结果……" } ], "isError": false, "timestamp": 1735934255000 }
 ```
 
-> 还原历史时要按 **`toolCallId`** 把"调用"和"结果"对上（pi 的 toolResult 消息带 `toolCallId` 字段；落库可加一列 `tool_call_id`，或存进 content）。否则同一轮多次调用会配错。
+> 好处：恢复对话时 `rows.map(r => r.content)` 直接就是 `agent.state.messages`，不用手工补字段，工具调用也天然配对。
 
 ### transcripts（逐字稿 = ASR 转写结果，一个会话一份）
 
@@ -199,7 +201,7 @@ files(conversation_id)
 ## 6. 关键设计说明
 
 1. **密码只存哈希**（argon2）：防拖库/备份泄露导致用户密码外泄。
-2. **`content` 用 JSONB**：一条消息含多种内容块、格式会演进；JSONB 灵活且可查询，不用为每种块建表。
+2. **`content` 存完整消息对象（JSONB）**：一条消息含多种内容块、且有 role/usage/toolCallId 等元数据；整存整取，恢复上下文时直接读回，不用手工拼。
 3. **conversation 与 message 分表**：一个会话多条消息，一对多，避免重复。
 4. **transcript 单独成表（1:1）**：逐字稿是"素材"不是"聊天消息"；单独存便于展示、问答复用、避免重复 ASR。
 5. **文件本体入磁盘，DB 只存路径**：避免大二进制撑爆数据库。
