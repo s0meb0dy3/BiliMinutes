@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { createAgent } from "./agent.ts";
 
-const agent = createAgent();
+let agent = createAgent();
 
 // 把一条数据写成 SSE 帧：`data: {json}` + 两个换行。
 function send(res: any, payload: unknown) {
@@ -10,6 +10,14 @@ function send(res: any, payload: unknown) {
 }
 
 const server = createServer(async (req, res) => {
+  // 新对话：换一个全新的 agent（旧对话丢弃）
+  if (req.method === "POST" && req.url === "/reset") {
+    agent = createAgent();
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
   if (req.method === "POST" && req.url === "/chat") {
     // 1. 读请求体
     let body = "";

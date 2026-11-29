@@ -1,4 +1,6 @@
 // 只负责在「总结 / 转写 / Agent」三个空页面之间切换。
+import { renderMarkdown } from "./markdown.js";
+
 const tabs = document.querySelectorAll(".tab");
 const views = document.querySelectorAll(".view");
 
@@ -13,6 +15,14 @@ for (const tab of tabs) {
 const messagesEl = document.querySelector("#messages");
 const inputEl = document.querySelector("#input");
 const sendBtn = document.querySelector("#send");
+const newChatBtn = document.querySelector("#newchat");
+
+// 新对话：让后端换一个新 agent，再清空屏幕
+newChatBtn.onclick = async () => {
+  await fetch("http://127.0.0.1:43128/reset", { method: "POST" });
+  messagesEl.replaceChildren();
+  inputEl.focus();
+};
 
 // 滚到消息区底部（让最新消息可见）
 function scrollToBottom() {
@@ -49,11 +59,12 @@ sendBtn.onclick = async () => {
   // 开始一个新块
   function startBlock(kind) {
     if (kind === "bot") {
-      // 正文：普通气泡
+      // 正文：普通气泡，按 Markdown 渲染（先转义再处理，安全）
       const el = document.createElement("div");
       el.className = "msg bot";
       messagesEl.append(el);
-      append = t => { el.textContent += t; };
+      let raw = "";
+      append = t => { raw += t; el.innerHTML = renderMarkdown(raw); };
     } else {
       // 思考：可折叠，默认只露一行预览
       const details = document.createElement("details");

@@ -121,3 +121,41 @@ details.msg[open] > summary::before { content: "▾ "; }
   animation: spin 0.7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* 8. Agent 顶部标题栏 */
+.agent-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e5e5e5;
+  font-size: 13px;
+  color: #333;
+}
+#newchat {
+  border: none;
+  background: #f0f0f0;
+  color: #333;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+/* 9. Markdown 渲染排版（只作用于回答气泡） */
+.bot { white-space: normal; }
+.bot p { margin: 0 0 6px; }
+.bot p:last-child { margin-bottom: 0; }
+.bot ul { margin: 4px 0 6px; padding-left: 20px; }
+.bot li { margin: 2px 0; }
+.bot h1, .bot h2, .bot h3 { margin: 8px 0 4px; font-size: 15px; }
+.bot code {
+  background: rgba(0, 0, 0, 0.08);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+}
+.bot table { border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.bot th, .bot td { border: 1px solid #ddd; padding: 4px 8px; text-align: left; }
+.bot th { background: #f5f5f5; font-weight: 600; }
