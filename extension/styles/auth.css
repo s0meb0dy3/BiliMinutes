@@ -1,6 +1,7 @@
 /* 登录 / 注册视图 */
 .auth {
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   justify-content: center;

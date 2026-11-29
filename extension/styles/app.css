@@ -1,5 +1,5 @@
 /* 主界面：左栏（会话列表）+ 右栏（内容） */
-.app { min-height: 100dvh; display: flex; }
+.app { height: 100dvh; overflow: hidden; display: flex; }
 
 /* ---------- 左栏 ---------- */
 .sidebar {
@@ -9,7 +9,7 @@
   flex-direction: column;
   background: var(--surface);
   border-right: 1px solid var(--line);
-  min-height: 100dvh;
+  min-height: 0;
 }
 .sidebar-head { padding: 12px 12px 6px; }
 .sidebar-head .brand-name { font-size: var(--fs-sm); }
@@ -28,7 +28,7 @@
 }
 .new-chat:hover { filter: brightness(1.06); }
 
-.conv-list { flex: 1; overflow-y: auto; padding: 2px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
+.conv-list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
 .conv-item {
   text-align: left;
   padding: 8px 9px;
@@ -64,7 +64,7 @@
 .side-tab.active { color: var(--accent); border-color: var(--accent); }
 
 /* ---------- 右栏 ---------- */
-.right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.right { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .right-head { padding: 14px 12px; border-bottom: 1px solid var(--line); }
 .right-head h1 {
   margin: 0;
@@ -74,11 +74,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.right-body { flex: 1; padding: 16px 12px; color: var(--muted); font-size: var(--fs-sm); display: flex; flex-direction: column; }
+.right-body { flex: 1; min-height: 0; padding: 16px 12px; color: var(--muted); font-size: var(--fs-sm); display: flex; flex-direction: column; }
 .right-empty { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; }
 
 /* ---------- 聊天 ---------- */
-.chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
+.chat-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
 .msg { max-width: 92%; padding: 8px 10px; border-radius: 10px; font-size: var(--fs-sm); line-height: 1.5; word-break: break-word; }
 .msg.me { align-self: flex-end; background: var(--accent); color: var(--accent-ink); white-space: pre-wrap; }
 .msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); color: var(--ink); white-space: normal; }

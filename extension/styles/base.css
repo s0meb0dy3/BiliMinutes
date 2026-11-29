@@ -11,6 +11,7 @@ body {
   font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: var(--fs-body);
   line-height: 1.5;
+  overflow: hidden; /* 整个面板不整体滚动，滚动发生在各自内部 */
 }
 
 /* 品牌 */
