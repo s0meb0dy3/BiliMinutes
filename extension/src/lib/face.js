@@ -36,28 +36,27 @@ function decode(dataUrl) {
   return img.decode().then(() => img);
 }
 
-// 把人脸框向外扩成正方形（留一点肩膀），返回归一化框
-function expandedFaceBox([x, y, w, h], padding = 2.2) {
-  const side = Math.min(1, Math.max(w, h) * padding);
-  const cx = x + w / 2;
-  const cy = y + h / 2 + h * 0.15;
-  const left = clamp(cx - side / 2);
-  const top = clamp(cy - side / 2);
-  return [clamp(left), clamp(top), Math.min(side, 1 - left), Math.min(side, 1 - top)];
-}
-
-// 从整图裁出 128×128 头像，返回 base64（无前缀）
-function cropAvatar(image, box) {
-  const [x, y, w, h] = expandedFaceBox(box);
-  const left = Math.floor(x * image.naturalWidth);
-  const top = Math.floor(y * image.naturalHeight);
-  const width = Math.ceil((x + w) * image.naturalWidth) - left;
-  const height = Math.ceil((y + h) * image.naturalHeight) - top;
-  if (width <= 0 || height <= 0) throw new Error("无效的人脸区域");
+// 从整图裁出 128×128 头像，返回 base64（无前缀）。
+// 关键：按「像素」取正方形区域再缩放，避免非 1:1 画面被横向/纵向拉伸。
+function cropAvatar(image, box, padding = 2.2) {
+  const iw = image.naturalWidth;
+  const ih = image.naturalHeight;
+  const [x, y, w, h] = box;
+  const px = x * iw;
+  const py = y * ih;
+  const pw = w * iw;
+  const ph = h * ih;
+  // 以人脸中心为基准，取正方形边长（稍放大留一点肩膀），并限制不超过画面
+  let side = Math.min(Math.max(pw, ph) * padding, iw, ih);
+  if (side <= 0) throw new Error("无效的人脸区域");
+  const cx = px + pw / 2;
+  const cy = py + ph / 2 + ph * 0.15;
+  const left = Math.min(Math.max(cx - side / 2, 0), iw - side);
+  const top = Math.min(Math.max(cy - side / 2, 0), ih - side);
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 128;
-  canvas.getContext("2d").drawImage(image, left, top, width, height, 0, 0, 128, 128);
+  canvas.getContext("2d").drawImage(image, left, top, side, side, 0, 0, 128, 128);
   return canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
 }
 
