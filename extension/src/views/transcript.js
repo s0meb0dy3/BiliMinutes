@@ -1,6 +1,6 @@
-// 「转写」页：按说话人段落化展示，每段带头像 + 姓名/角色 + 时间戳；句子可点击跳转播放。
+// 「转写」页：按说话人段落化（头像/名字/时间戳）+ 点击跳转 + 播放跟随高亮 + 翻译（简体中文）双语显示。
 import { apiJson, apiFetch } from "../api.js";
-import { paragraphize } from "../lib/transcript.js";
+import { paragraphize, activeCueAt } from "../lib/transcript.js";
 import { initialAvatar } from "../lib/avatar.js";
 
 function fmtTime(ms) {
@@ -42,50 +42,18 @@ async function resolveAvatars(videoId, ids, avatarsBySpeaker) {
   return map;
 }
 
-function renderParagraph(p, indexById, avatarUrls, speakers, onSeek) {
-  const article = document.createElement("article");
-  article.className = "paragraph";
-  const index = indexById.get(p.speakerId) ?? 0;
-
-  const meta = document.createElement("div");
-  meta.className = "paragraph-meta";
-  const avatar = document.createElement("span");
-  avatar.className = "avatar";
-  const img = document.createElement("img");
-  img.className = "avatar-image";
-  img.alt = "";
-  img.src = avatarUrls[p.speakerId];
-  avatar.append(img);
-
-  const name = document.createElement("span");
-  name.className = "person-name";
-  name.textContent = personName(p.speakerId, index, speakers);
-
-  const time = document.createElement("button");
-  time.type = "button";
-  time.className = "timestamp";
-  time.textContent = fmtTime(p.startMs);
-  time.title = `跳转到 ${fmtTime(p.startMs)}`;
-  time.onclick = () => onSeek?.(p.startMs);
-
-  meta.append(avatar, name, time);
-
-  const text = document.createElement("p");
-  text.className = "paragraph-text";
-  for (const cue of p.cues) {
-    const sentence = document.createElement("span");
-    sentence.className = "sentence";
-    sentence.textContent = cue.text;
-    sentence.title = `点击从 ${fmtTime(cue.startMs)} 播放`;
-    sentence.onclick = () => onSeek?.(cue.startMs);
-    text.append(sentence);
-  }
-  article.append(meta, text);
-  return article;
-}
-
 export function createTranscriptView({ bodyEl, onSeek }) {
-  let objectUrls = []; // 头像 blob URL，重渲染前要 revoke，避免泄漏
+  let state = null;         // { videoId, cues, speakers, indexById, cuesById }
+  let avatarUrls = {};
+  let objectUrls = [];
+  let translations = null;  // cueId → 译文
+  let bilingual = false;    // 是否显示译文
+  let follow = true;        // 是否跟随播放自动滚动
+  let cueNodes = new Map();       // cueId → [span]
+  let paragraphNodes = new Map(); // paragraphId → article
+  let activeCue = null;
+  let activeParagraph = null;
+  let scrollEl = null;
 
   function revokeAvatars() {
     for (const url of objectUrls) URL.revokeObjectURL(url);
@@ -100,30 +68,209 @@ export function createTranscriptView({ bodyEl, onSeek }) {
     bodyEl.append(div);
   }
 
+  function renderParagraph(p) {
+    const article = document.createElement("article");
+    article.className = "paragraph";
+    article.dataset.paragraphId = p.id;
+    const index = state.indexById.get(p.speakerId) ?? 0;
+
+    const meta = document.createElement("div");
+    meta.className = "paragraph-meta";
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    const img = document.createElement("img");
+    img.className = "avatar-image";
+    img.alt = "";
+    img.src = avatarUrls[p.speakerId];
+    avatar.append(img);
+
+    const name = document.createElement("span");
+    name.className = "person-name";
+    name.textContent = personName(p.speakerId, index, state.speakers);
+
+    const time = document.createElement("button");
+    time.type = "button";
+    time.className = "timestamp";
+    time.textContent = fmtTime(p.startMs);
+    time.onclick = () => onSeek?.(p.startMs);
+    meta.append(avatar, name, time);
+
+    const text = document.createElement("p");
+    text.className = "paragraph-text";
+    for (const cue of p.cues) {
+      const sentence = document.createElement("span");
+      sentence.className = "sentence";
+      sentence.dataset.cueId = String(cue.id);
+      sentence.dataset.paragraphId = p.id;
+      sentence.textContent = cue.text;
+      sentence.title = `点击从 ${fmtTime(cue.startMs)} 播放`;
+      sentence.onclick = () => onSeek?.(cue.startMs);
+      text.append(sentence);
+      const nodes = cueNodes.get(String(cue.id)) || [];
+      nodes.push(sentence);
+      cueNodes.set(String(cue.id), nodes);
+    }
+    article.append(meta, text);
+
+    // 译文（双语）：按句渲染，和原文同 cueId，可点击播放、与原文同步高亮
+    if (bilingual && translations) {
+      const tr = document.createElement("p");
+      tr.className = "paragraph-text translation";
+      for (const cue of p.cues) {
+        const text = translations[String(cue.id)];
+        if (!text) continue;
+        const span = document.createElement("span");
+        span.className = "sentence";
+        span.dataset.cueId = String(cue.id);
+        span.dataset.paragraphId = p.id;
+        span.textContent = text;
+        span.title = `点击从 ${fmtTime(cue.startMs)} 播放`;
+        span.onclick = () => onSeek?.(cue.startMs);
+        tr.append(span);
+        const nodes = cueNodes.get(String(cue.id)) || [];
+        nodes.push(span);
+        cueNodes.set(String(cue.id), nodes);
+      }
+      article.append(tr);
+    }
+
+    paragraphNodes.set(p.id, article);
+    return article;
+  }
+
+  function render() {
+    bodyEl.replaceChildren();
+    if (!state) return;
+    cueNodes = new Map();
+    paragraphNodes = new Map();
+    activeCue = null;
+    activeParagraph = null;
+
+    // 顶部工具栏：跟随播放 + 翻译
+    const bar = document.createElement("div");
+    bar.className = "transcript-bar";
+    const followBtn = document.createElement("button");
+    followBtn.type = "button";
+    followBtn.className = "tb-btn" + (follow ? " active" : "");
+    followBtn.textContent = follow ? "跟随播放：开" : "跟随播放：关";
+    followBtn.onclick = () => {
+      follow = !follow;
+      followBtn.textContent = follow ? "跟随播放：开" : "跟随播放：关";
+      followBtn.classList.toggle("active", follow);
+      if (follow) scrollToActive();
+    };
+    const trBtn = document.createElement("button");
+    trBtn.type = "button";
+    trBtn.className = "tb-btn";
+    trBtn.textContent = translations ? (bilingual ? "隐藏译文" : "显示译文") : "翻译";
+    trBtn.onclick = () => {
+      if (translations) {
+        bilingual = !bilingual;
+        render();
+      } else {
+        void doTranslate(trBtn);
+      }
+    };
+    bar.append(followBtn, trBtn);
+
+    scrollEl = document.createElement("div");
+    scrollEl.className = "reader transcript";
+    // 用户手动滚动 → 暂停跟随
+    const pauseFollow = () => {
+      if (!follow) return;
+      follow = false;
+      followBtn.textContent = "跟随播放：关";
+      followBtn.classList.remove("active");
+    };
+    scrollEl.addEventListener("wheel", pauseFollow, { passive: true });
+    scrollEl.addEventListener("touchmove", pauseFollow, { passive: true });
+
+    const paragraphs = paragraphize(state.cues);
+    for (const p of paragraphs) scrollEl.append(renderParagraph(p));
+
+    bodyEl.append(bar, scrollEl);
+  }
+
+  async function doTranslate(btn) {
+    if (!state) return;
+    btn.disabled = true;
+    btn.textContent = "翻译中…";
+    try {
+      const data = await apiJson(`/videos/${state.videoId}/translate`, { method: "POST", body: {} });
+      translations = data.translations ?? {};
+      bilingual = true;
+      render();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "翻译";
+      alert("翻译失败：" + err.message);
+    }
+  }
+
+  function scrollToActive() {
+    if (!follow || !scrollEl || !activeCue) return;
+    const node = (cueNodes.get(activeCue) || [])[0];
+    if (!node) return;
+    const target = node.getBoundingClientRect();
+    const view = scrollEl.getBoundingClientRect();
+    if (target.top < view.top + 40 || target.bottom > view.bottom - 40) {
+      scrollEl.scrollTo({ top: scrollEl.scrollTop + target.top - view.top - scrollEl.clientHeight / 3, behavior: "smooth" });
+    }
+  }
+
+  function setActive(cueId) {
+    if (activeCue === cueId) return;
+    for (const node of cueNodes.get(activeCue) || []) node.classList.remove("active");
+    if (activeParagraph) paragraphNodes.get(activeParagraph)?.classList.remove("active-paragraph");
+    const nodes = cueNodes.get(cueId) || [];
+    for (const node of nodes) node.classList.add("active");
+    activeCue = cueId;
+    activeParagraph = nodes[0]?.dataset.paragraphId ?? null;
+    if (activeParagraph) paragraphNodes.get(activeParagraph)?.classList.add("active-paragraph");
+    scrollToActive();
+  }
+
+  // 由播放进度驱动高亮
+  function setActiveTime(timeMs) {
+    if (!state) return;
+    setActive(activeCueAt(state.cues, timeMs));
+  }
+
   async function load(conversation) {
     revokeAvatars();
     bodyEl.replaceChildren();
+    state = null;
+    translations = null;
+    bilingual = false;
+    follow = true;
+    activeCue = null;
+    activeParagraph = null;
     if (!conversation?.videoId) return empty("这个会话没有关联视频");
+
     let data;
     try {
       data = await apiJson(`/videos/${conversation.videoId}/transcript`);
     } catch {
       return empty("逐字稿还没生成（分析中…）");
     }
-    const { cues = [], speakers = {}, avatars = {} } = data.transcript ?? {};
+    const t = data.transcript ?? {};
+    const cues = t.cues ?? [];
     if (!cues.length) return empty("还没有逐字稿");
 
     const ids = Array.from(new Set(cues.map((c) => c.speakerId)));
-    const indexById = new Map(ids.map((id, i) => [id, i]));
-    const avatarUrls = await resolveAvatars(conversation.videoId, ids, avatars);
+    avatarUrls = await resolveAvatars(conversation.videoId, ids, t.avatars ?? {});
     for (const url of Object.values(avatarUrls)) if (url.startsWith("blob:")) objectUrls.push(url);
-    const paragraphs = paragraphize(cues);
 
-    const wrap = document.createElement("div");
-    wrap.className = "reader transcript";
-    for (const p of paragraphs) wrap.append(renderParagraph(p, indexById, avatarUrls, speakers, onSeek));
-    bodyEl.append(wrap);
+    translations = t.translations?.["zh-CN"] ?? null;
+    state = {
+      videoId: conversation.videoId,
+      cues,
+      speakers: t.speakers ?? {},
+      indexById: new Map(ids.map((id, i) => [id, i])),
+      cuesById: new Map(cues.map((c) => [String(c.id), c])),
+    };
+    render();
   }
 
-  return { load };
+  return { load, setActiveTime };
 }

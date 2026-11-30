@@ -5,7 +5,7 @@ import { setupAuth } from "./views/auth.js";
 import { setupConversations } from "./views/conversations.js";
 import { createChatView } from "./views/chat.js";
 import { createTranscriptView } from "./views/transcript.js";
-import { getActiveVideoContext, getVideoDetails, captureAudioBlob, captureFrames, seekVideo } from "./lib/page.js";
+import { getActiveVideoContext, getVideoDetails, getPlayback, captureAudioBlob, captureFrames, seekVideo } from "./lib/page.js";
 import { detectAndCrop } from "./lib/face.js";
 
 const authEl = document.querySelector("#auth");
@@ -283,6 +283,21 @@ tabTranscript.onclick = () => showView("transcript");
 
 // 轮询兜住 SPA 切视频；切页/切标签也触发一次
 setInterval(pollCurrentVideo, 1500);
+// 转写页可见时，按播放进度高亮当前句（约 350ms 一次）
+let playbackBusy = false;
+setInterval(async () => {
+  if (view !== "transcript" || !current?.videoId || !currentTabId || playbackBusy) return;
+  if (current.videoKey && pageVideoKey !== current.videoKey) return;
+  playbackBusy = true;
+  try {
+    const s = await getPlayback(currentTabId, current.videoKey);
+    if (s) transcriptView.setActiveTime(s.timeMs);
+  } catch {
+    /* ignore */
+  } finally {
+    playbackBusy = false;
+  }
+}, 350);
 chrome.tabs.onActivated.addListener(() => pollCurrentVideo());
 chrome.tabs.onUpdated.addListener((_id, info) => {
   if (info.url || info.status === "complete") pollCurrentVideo();

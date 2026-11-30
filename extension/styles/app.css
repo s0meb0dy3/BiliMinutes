@@ -161,7 +161,17 @@ details.msg.tool > summary::-webkit-details-marker { display: none; }
 .paragraph-text { margin: 0; line-height: 1.9; }
 .sentence { cursor: pointer; border-radius: 3px; }
 .sentence:hover { background: rgba(91, 124, 250, 0.1); }
+.sentence.active { background: rgba(91, 124, 250, 0.2); }
+.paragraph.active-paragraph .person-name { color: var(--accent); }
+.paragraph-text.translation { margin-top: 4px; color: var(--muted); }
 .cue-ref { border: 0; padding: 0 2px; background: transparent; color: var(--accent); font-size: var(--fs-sm); cursor: pointer; text-decoration: underline dotted; }
+
+/* 转写页顶部工具栏：跟随播放 / 翻译 */
+.transcript-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 0 8px; }
+.tb-btn { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 6px; padding: 4px 10px; font-size: var(--fs-sm); cursor: pointer; }
+.tb-btn:hover { border-color: var(--accent); color: var(--accent); }
+.tb-btn.active { background: rgba(91, 124, 250, 0.1); border-color: var(--accent); color: var(--accent); }
+.tb-btn[disabled] { opacity: 0.6; cursor: default; }
 
 /* ---------- 输入框上方：对话视频胶囊（蓝=正常 / 琥珀=页面不一致） ---------- */
 .chat-hint {

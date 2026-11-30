@@ -33,6 +33,32 @@ export async function getActiveVideoContext() {
   return { context, tabId: tab.id };
 }
 
+// 读当前播放进度（毫秒），用于转写页高亮跟随；expectedKey 核对同一个视频
+export async function getPlayback(tabId, expectedKey) {
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      args: [expectedKey || null],
+      func: (expectedKey) => {
+        const m = location.pathname.match(/\/video\/(BV[\w]+)/);
+        const bvid = m && m[1];
+        const v = window.__INITIAL_STATE__ && window.__INITIAL_STATE__.videoData;
+        const part = Number(new URL(location.href).searchParams.get("p") || 1);
+        const page = v && (v.pages || []).find((p) => p.page === part);
+        const key = bvid && page ? `${bvid}:${String(page.cid)}` : null;
+        if (!key || (expectedKey && key !== expectedKey)) return null;
+        const video = document.querySelector(".bpx-player-video-wrap video") || document.querySelector("video");
+        if (!video) return null;
+        return { timeMs: Math.round(video.currentTime * 1000), paused: video.paused };
+      },
+    });
+    return res?.result ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // 建会话时抓一次视频详情（含 UP 简介/认证），供后端 get_video_info 使用；轮询不要用它（会联网）
 export async function getVideoDetails(tabId, expectedKey) {
   const [res] = await chrome.scripting.executeScript({

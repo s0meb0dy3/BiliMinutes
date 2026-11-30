@@ -56,6 +56,7 @@ export const transcripts = pgTable("transcripts", {
   fullText: text("full_text"),
   language: text("language"),
   speakers: jsonb("speakers"),            // { speakerId: "主持人" }（Agent update_speaker 写入）
+  translations: jsonb("translations"),    // { "zh-CN": { cueId: 译文 } }
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

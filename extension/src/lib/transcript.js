@@ -38,3 +38,20 @@ export function paragraphize(cues, { targetChars = 250 } = {}) {
   }
   return paragraphs;
 }
+
+// 播放到 timeMs 时命中的句子 id；在句子之间的空隙返回 null（不 highlighted）
+export function activeCueAt(cues, timeMs) {
+  let low = 0;
+  let high = cues.length - 1;
+  let candidate = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (cues[mid].startMs <= timeMs) {
+      candidate = mid;
+      low = mid + 1;
+    } else high = mid - 1;
+  }
+  if (candidate < 0) return null;
+  const cue = cues[candidate];
+  return timeMs < cue.endMs ? String(cue.id) : null;
+}

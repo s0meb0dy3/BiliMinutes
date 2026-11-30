@@ -13,6 +13,7 @@ import { requireAuth } from "../middleware/auth.ts";
 import { config } from "../config.ts";
 import { resolveAudio, rejectAudio } from "../audio-broker.ts";
 import { resolveFaces } from "../face-broker.ts";
+import { translateTranscript } from "../translate.ts";
 
 const createBody = z.object({
   sourceUrl: z.string().optional(),
@@ -124,7 +125,23 @@ export async function videosRoutes(app: FastifyInstance) {
     const avatars: Record<string, string> = {};
     for (const f of avatarRows) if (f.label) avatars[f.label] = f.id;
 
-    return { transcript: { cues: t.cues, fullText: t.fullText, language: t.language, speakers: (t.speakers ?? {}) as any, avatars } };
+    return { transcript: { cues: t.cues, fullText: t.fullText, language: t.language, speakers: (t.speakers ?? {}) as any, translations: (t.translations ?? {}) as any, avatars } };
+  });
+
+  // 翻译逐字稿为简体中文（固定管线；有缓存直接返回，全部翻译后落库）
+  app.post("/videos/:id/translate", { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) return reply.code(404).send({ error: { code: "not_found", message: "视频不存在" } });
+    const [t] = await db.select().from(transcripts).where(eq(transcripts.videoId, id)).limit(1);
+    if (!t) return reply.code(409).send({ error: { code: "not_ready", message: "逐字稿尚未生成" } });
+
+    const current = (t.translations ?? {}) as Record<string, Record<string, string>>;
+    if (current["zh-CN"]) return { translations: current["zh-CN"], cached: true };
+
+    const cues = ((t.cues ?? []) as Array<{ id: string; text: string }>).map((c) => ({ id: c.id, text: c.text }));
+    const zh = await translateTranscript(cues);
+    await db.update(transcripts).set({ translations: { ...current, "zh-CN": zh } }).where(eq(transcripts.id, t.id));
+    return { translations: zh, cached: false };
   });
 
   // 扩展回传采帧结果：按 requestId 唤醒正在等待的 inspect_faces
