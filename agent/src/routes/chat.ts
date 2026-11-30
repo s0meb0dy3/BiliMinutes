@@ -1,16 +1,16 @@
-// /chat：接 Agent，边跑边用 SSE 推 thinking/text/tool，结束后把新消息落库。
+// /chat：接 Agent，边跑边用 SSE 推 thinking/text/tool；视频会话缺音频时发 need_audio 让扩展上传。
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { conversations, messages, videos } from "../db/schema.ts";
+import { conversations, messages, videos, transcripts, files } from "../db/schema.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { createAgent } from "../agent.ts";
 import { tools as baseTools, createVideoTools } from "../tools.ts";
+import { waitForAudio } from "../audio-broker.ts";
 
 const chatBody = z.object({ conversationId: z.string().uuid(), text: z.string().min(1) });
 
-// 视频会话的系统提示词：带视频标题/摘要，并要求先取逐字稿再回答
 function videoSystemPrompt(title: string, summary: string): string {
   return [
     "你是视频理解助手，回答关于这个 B 站视频的问题。",
@@ -36,25 +36,20 @@ export async function chatRoutes(app: FastifyInstance) {
       .limit(1);
     if (!conv) return reply.code(404).send({ error: { code: "not_found", message: "会话不存在" } });
 
-    // 视频会话：加载视频信息，带上 transcribe 工具 + 视频提示词
+    // 视频信息（会话若绑定了视频）
     let systemPrompt: string | undefined;
-    let agentTools: any[] | undefined;
     if (conv.videoId) {
       const [video] = await db.select().from(videos).where(eq(videos.id, conv.videoId)).limit(1);
       systemPrompt = videoSystemPrompt(video?.title ?? "", video?.summary ?? "");
-      agentTools = [...baseTools, ...createVideoTools(conv.videoId)];
     }
 
-    // 读历史（每条 content 存的是一条完整消息对象）
+    // 读历史
     const historyRows = await db.select().from(messages)
       .where(eq(messages.conversationId, conversationId))
       .orderBy(messages.createdAt);
     const history = historyRows.map((r) => r.content as any);
 
-    // 建 Agent，带上历史
-    const agent = createAgent(history, { systemPrompt, tools: agentTools });
-
-    // 接管原始响应，开始 SSE
+    // 接管响应，开始 SSE（send 要先定义：视频工具会用它发 need_audio）
     reply.hijack();
     reply.raw.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
@@ -63,7 +58,26 @@ export async function chatRoutes(app: FastifyInstance) {
     });
     const send = (payload: unknown) => reply.raw.write(`data: ${JSON.stringify(payload)}\n\n`);
 
-    // 订阅 Agent 事件 → SSE
+    // 视频工具：缺音频时发 need_audio 让扩展上传，并挂起等待
+    let agentTools: any[] | undefined;
+    if (conv.videoId) {
+      const videoId = conv.videoId;
+      const ensureAudio = async () => {
+        const [t] = await db.select({ id: transcripts.id }).from(transcripts).where(eq(transcripts.videoId, videoId)).limit(1);
+        if (t) return; // 已有逐字稿，无需音频
+        const [a] = await db.select({ id: files.id }).from(files)
+          .where(and(eq(files.videoId, videoId), eq(files.kind, "audio"))).limit(1);
+        if (a) return; // 已有音频
+        const [video] = await db.select({ sourceKey: videos.sourceKey }).from(videos).where(eq(videos.id, videoId)).limit(1);
+        // single-flight：只有第一个请求会发 need_audio；其余共享同一等待；超时放宽到 5 分钟（够长视频上传）
+        const ok = await waitForAudio(videoId, () => send({ type: "need_audio", videoId, videoKey: video?.sourceKey }), 300_000);
+        if (!ok) throw new Error("未获取到音频（可能页面已切走、上传超时或抓取失败）");
+      };
+      agentTools = [...baseTools, ...createVideoTools(videoId, { ensureAudio })];
+    }
+
+    const agent = createAgent(history, { systemPrompt, tools: agentTools });
+
     const unsubscribe = agent.subscribe((event) => {
       switch (event.type) {
         case "message_update": {
@@ -76,7 +90,6 @@ export async function chatRoutes(app: FastifyInstance) {
           send({ type: "tool", toolCallId: event.toolCallId, toolName: event.toolName, args: event.args });
           break;
         case "tool_execution_end": {
-          // transcribe 的完整逐字稿只给模型，不往 SSE 推整段（否则前端收到几万字）
           let result: string;
           if (event.toolName === "transcribe") {
             const d: any = event.result?.details ?? {};
@@ -101,8 +114,7 @@ export async function chatRoutes(app: FastifyInstance) {
     } finally {
       unsubscribe();
 
-      // 落库新增消息：state.messages = [system, ...history, ...new]
-      // transcribe 的完整逐字稿不进消息历史（体积大），只存简短标记；下轮需要再调（缓存命中）。
+      // 落库新增消息；transcribe 的完整逐字稿不进历史，只存标记
       const newMessages = agent.state.messages.slice(1 + history.length) as any[];
       const toStore = newMessages.map((m) =>
         m.role === "toolResult" && m.toolName === "transcribe"

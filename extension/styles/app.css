@@ -141,3 +141,56 @@ details.msg.tool > summary::-webkit-details-marker { display: none; }
 }
 .conv-row:hover .conv-del { opacity: 1; }
 .conv-del:hover { color: var(--danger); }
+
+/* ---------- 总结 / 转写 阅读区 ---------- */
+.reader { flex: 1; min-height: 0; overflow-y: auto; color: var(--ink); font-size: var(--fs-body); line-height: 1.7; white-space: pre-wrap; }
+.reader.transcript { white-space: normal; }
+.cue { display: flex; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.cue-time { flex: none; min-width: 42px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.cue-spk { flex: none; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-weight: 600; font-size: var(--fs-sm); }
+.cue-text { flex: 1; min-width: 0; }
+
+/* ---------- 输入框上方：对话视频胶囊（蓝=正常 / 琥珀=页面不一致） ---------- */
+.chat-hint {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+.chat-hint.info { background: rgba(47, 75, 255, 0.10); color: #2f4bff; }
+.chat-hint.warn { background: rgba(245, 158, 11, 0.16); color: #a15c00; }
+.chat-hint-icon { flex: none; }
+.chat-hint-text { flex: 1; min-width: 0; white-space: normal; word-break: break-word; }
+.chat-hint-btn {
+  flex: none;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  padding: 6px 10px;
+  color: #fff;
+}
+.chat-hint.info .chat-hint-btn { background: var(--accent); }
+.chat-hint.warn .chat-hint-btn { background: #e0890b; }
+
+/* ---------- 右栏标题 + 视频徽章 ---------- */
+.right-head { display: flex; align-items: center; gap: 8px; }
+.right-head h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-badge {
+  flex: none;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: rgba(20, 23, 28, 0.06);
+  padding: 3px 8px;
+  border-radius: 999px;
+}

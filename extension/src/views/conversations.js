@@ -59,14 +59,10 @@ export function setupConversations({ onSelect, onNew }) {
     conversations = data.conversations ?? [];
   }
 
-  // 登录后首次加载：有会话则默认选第一个
-  async function load() {
+  // 重新拉取并渲染（不改当前选中）
+  async function refresh() {
     await fetchList();
-    if (conversations.length && !conversations.some((c) => c.id === currentId)) {
-      select(conversations[0].id);
-    } else {
-      render();
-    }
+    render();
   }
 
   // 新建会话（标题由首条消息给出），创建后刷新列表并高亮
@@ -93,5 +89,5 @@ export function setupConversations({ onSelect, onNew }) {
 
   newBtn.onclick = () => onNew();
 
-  return { load, create, setActive };
+  return { create, setActive, refresh };
 }

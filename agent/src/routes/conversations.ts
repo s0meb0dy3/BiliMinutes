@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { conversations, messages } from "../db/schema.ts";
+import { conversations, messages, videos } from "../db/schema.ts";
 import { requireAuth } from "../middleware/auth.ts";
 
 const createBody = z.object({
@@ -26,9 +26,18 @@ export async function conversationsRoutes(app: FastifyInstance) {
     return reply.code(201).send({ conversation: conv });
   });
 
-  // 会话列表（仅本人，按更新时间倒序）
+  // 会话列表（仅本人，按更新时间倒序）；带视频 key/标题，方便前端按“当前页面视频”匹配
   app.get("/conversations", { preHandler: requireAuth }, async (req) => {
-    const rows = await db.select().from(conversations)
+    const rows = await db.select({
+      id: conversations.id,
+      videoId: conversations.videoId,
+      title: conversations.title,
+      createdAt: conversations.createdAt,
+      updatedAt: conversations.updatedAt,
+      videoKey: videos.sourceKey,
+      videoTitle: videos.title,
+    }).from(conversations)
+      .leftJoin(videos, eq(conversations.videoId, videos.id))
       .where(eq(conversations.userId, req.userId!))
       .orderBy(desc(conversations.updatedAt));
     return { conversations: rows };

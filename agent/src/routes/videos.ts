@@ -11,6 +11,7 @@ import { db } from "../db/index.ts";
 import { videos, transcripts, files } from "../db/schema.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { config } from "../config.ts";
+import { resolveAudio, rejectAudio } from "../audio-broker.ts";
 
 const createBody = z.object({
   sourceUrl: z.string().optional(),
@@ -77,7 +78,17 @@ export async function videosRoutes(app: FastifyInstance) {
     await db.insert(files).values({ videoId: id, kind: "audio", path: relPath, size });
     await db.update(videos).set({ status: "audio_ready" }).where(eq(videos.id, id));
 
+    resolveAudio(id); // 唤醒正在等音频的 transcribe 工具
+
     return reply.code(202).send({ received: true, size });
+  });
+
+  // 扩展告知“取音频失败/页面已切走”：让等待中的 transcribe 立即失败，别干等超时
+  app.post("/videos/:id/audio/abort", { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) return reply.code(404).send({ error: { code: "not_found", message: "视频不存在" } });
+    rejectAudio(id);
+    return reply.send({ ok: true });
   });
 
   // 视频详情（附是否已有逐字稿）

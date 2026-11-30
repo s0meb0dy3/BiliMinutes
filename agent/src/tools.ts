@@ -92,8 +92,12 @@ function formatTranscript(cues: Cue[]): string {
   return `共 ${cues.length} 句。\n${lines.join("\n")}`;
 }
 
-// 视频会话的工具集：绑定某个 videoId
-export function createVideoTools(videoId: string): AgentTool[] {
+// 视频会话的工具集：绑定某个 videoId；hooks.ensureAudio 在缺音频时触发（改由扩展上传）
+export interface VideoToolHooks {
+  ensureAudio?: () => Promise<void>;
+}
+
+export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): AgentTool[] {
   const transcribe: AgentTool = {
     name: "transcribe",
     label: "获取逐字稿",
@@ -101,6 +105,8 @@ export function createVideoTools(videoId: string): AgentTool[] {
       "获取当前视频的逐字稿（每句带 id、时间戳、说话人编号），已转写过则直接返回缓存。回答任何关于视频内容的问题前，必须先调用本工具。",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     execute: async () => {
+      // 没有逐字稿也没音频时，这里会让扩展上传音频（服务端已实现等待/唤醒）
+      await hooks.ensureAudio?.();
       const r = await transcribeVideo(videoId);
       return {
         content: [{ type: "text", text: formatTranscript(r.cues) }],

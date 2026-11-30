@@ -1,4 +1,4 @@
-// 右栏聊天：草稿/历史渲染 + 发送（SSE 流式：思考/正文/工具）。
+// 右栏聊天：草稿/历史渲染 + 发送（SSE 流式：思考/正文/工具/要音频）。
 import { apiFetch, apiJson } from "../api.js";
 import { renderMarkdown } from "../lib/markdown.js";
 
@@ -8,12 +8,12 @@ function makeTitle(text) {
   return t.length > 16 ? t.slice(0, 16) + "…" : t;
 }
 
-export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
+export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAudio }) {
   let conv = null;
   let abort = null;
   let sending = false;
-
-  const scrollBottom = (el) => { el.scrollTop = el.scrollHeight; };
+  let ui = null;
+  let hint = { variant: "info", text: "", actionLabel: "", action: null }; // 输入框上方胶囊（蓝=正常 / 琥珀=页面不一致）
 
   const blockText = (content) =>
     typeof content === "string"
@@ -69,10 +69,48 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
     try {
       const data = await apiJson(`/conversations/${id}`);
       for (const m of data.messages ?? []) renderStoredMessage(container, m.content);
-      scrollBottom(container);
+      container.scrollTop = container.scrollHeight;
     } catch (err) {
       addBubble(container, "error", "加载历史失败：" + err.message);
     }
+  }
+
+  // 渲染输入框上方的胶囊（图标 + 文本 + 可选按钮），颜色按 variant
+  function renderHint() {
+    if (!ui) return;
+    ui.hintEl.replaceChildren();
+    if (!hint.text) {
+      ui.hintEl.hidden = true;
+      return;
+    }
+    ui.hintEl.hidden = false;
+    ui.hintEl.className = "chat-hint " + (hint.variant === "warn" ? "warn" : "info");
+    const icon = document.createElement("span");
+    icon.className = "chat-hint-icon";
+    icon.textContent = hint.variant === "warn" ? "⚠" : "🎬";
+    const span = document.createElement("span");
+    span.className = "chat-hint-text";
+    span.textContent = hint.text;
+    span.title = hint.text;
+    ui.hintEl.append(icon, span);
+    if (hint.actionLabel && hint.action) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chat-hint-btn";
+      b.textContent = hint.actionLabel;
+      b.onclick = () => hint.action();
+      ui.hintEl.append(b);
+    }
+  }
+
+  function setHint(next) {
+    hint = {
+      variant: next?.variant === "warn" ? "warn" : "info",
+      text: next?.text ?? "",
+      actionLabel: next?.actionLabel ?? "",
+      action: typeof next?.action === "function" ? next.action : null,
+    };
+    renderHint();
   }
 
   async function send(container, input, sendBtn) {
@@ -81,7 +119,6 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
     sending = true;
     sendBtn.disabled = true;
 
-    // 草稿：首次发送才创建会话（标题 = 首条消息前 16 字）
     if (!conv) {
       try {
         conv = await onCreateConversation(makeTitle(text));
@@ -96,7 +133,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
 
     addBubble(container, "me", text);
     input.value = "";
-    scrollBottom(container);
+    container.scrollTop = container.scrollHeight;
 
     const toolEls = new Map();
     let kind = null;
@@ -127,7 +164,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
     const chunk = (k, t) => {
       if (kind !== k) startBlock(k);
       append(t);
-      scrollBottom(container);
+      container.scrollTop = container.scrollHeight;
     };
 
     abort = new AbortController();
@@ -161,10 +198,23 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
               t.s.textContent = `${msg.isError ? "⚠️" : "🔧"} ${msg.toolName}`;
               t.b.textContent = msg.result || (msg.isError ? "调用失败" : "完成");
             }
+          } else if (msg.type === "need_audio") {
+            // 服务端缺音频，请求扩展上传；异步处理，不阻塞读流
+            const note = addBubble(container, "bot", "（正在获取音频…）");
+            container.scrollTop = container.scrollHeight;
+            void (async () => {
+              try {
+                await onNeedAudio?.(msg.videoId, msg.videoKey);
+                note.textContent = "（音频已上传，正在转写…）";
+              } catch (err) {
+                note.className = "msg error";
+                note.textContent = "（获取音频失败：" + err.message + "）";
+              }
+            })();
           } else if (msg.type === "error") addBubble(container, "error", msg.message);
         }
       }
-      scrollBottom(container);
+      container.scrollTop = container.scrollHeight;
     } catch (err) {
       if (err.name !== "AbortError") addBubble(container, "error", "连接失败：" + err.message);
     } finally {
@@ -174,11 +224,13 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
     }
   }
 
-  // 构建消息区 + 输入框，返回 ui
   function build() {
     bodyEl.replaceChildren();
     const messages = document.createElement("div");
     messages.className = "chat-messages";
+    const hintEl = document.createElement("div");
+    hintEl.className = "chat-hint";
+    hintEl.hidden = true;
     const composer = document.createElement("form");
     composer.className = "chat-composer";
     const input = document.createElement("textarea");
@@ -190,14 +242,22 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
     sendBtn.className = "chat-send";
     sendBtn.textContent = "发送";
     composer.append(input, sendBtn);
-    bodyEl.append(messages, composer);
+    bodyEl.append(messages, hintEl, composer);
 
     composer.onsubmit = (e) => { e.preventDefault(); send(messages, input, sendBtn); };
     input.onkeydown = (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); composer.requestSubmit(); }
     };
     input.focus();
-    return { messages, input };
+    ui = { messages, input, sendBtn, hintEl };
+    renderHint();
+    return ui;
+  }
+
+  function sendPrompt(text) {
+    if (!ui) return;
+    ui.input.value = text;
+    send(ui.messages, ui.input, ui.sendBtn);
   }
 
   function open(conversation) {
@@ -219,8 +279,9 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation }) {
     abort?.abort();
     abort = null;
     conv = null;
+    ui = null;
     bodyEl.replaceChildren();
   }
 
-  return { open, openDraft, close };
+  return { open, openDraft, setHint, sendPrompt, close };
 }

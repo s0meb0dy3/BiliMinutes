@@ -28,7 +28,7 @@ export interface TranscribeResult {
 }
 
 // 百炼原始结果 transcripts[].sentences[] → 句子级 cues（按时间排序、id 用稳定序号）
-export function normalizeTranscript(raw: any): Cue[] {
+function normalizeTranscript(raw: any): Cue[] {
   const sentences: any[] = (raw?.transcripts ?? []).flatMap((t: any) => t.sentences ?? []);
   return sentences
     .map((s) => ({

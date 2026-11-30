@@ -43,3 +43,20 @@ export async function apiJson(path, opts) {
   if (!res.ok) throw new Error(data?.error?.message ?? `请求失败（HTTP ${res.status}）`);
   return data;
 }
+
+// 上传二进制（音频）：直接 send Blob，不走 JSON。
+export async function apiUpload(path, blob, contentType) {
+  const token = await getToken();
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    body: blob,
+    headers: { "Content-Type": contentType, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (res.status === 401 && token) {
+    await clearToken();
+    throw new Unauthorized("登录已失效，请重新登录");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error?.message ?? `上传失败（HTTP ${res.status}）`);
+  return data;
+}
