@@ -1,6 +1,6 @@
 // Drizzle 表结构定义（唯一真相）。改这里 → db:generate 生成迁移 → db:migrate 执行。
 import {
-  pgTable, uuid, text, timestamp, jsonb, bigint, index,
+  pgTable, uuid, text, timestamp, jsonb, bigint, bigserial, index,
 } from "drizzle-orm/pg-core";
 
 // 用户
@@ -38,8 +38,10 @@ export const conversations = pgTable("conversations", {
 ]);
 
 // 消息（对话里的一条）；content 存完整消息对象（含 content 块数组）
+// seq 单调递增，用来稳定排序（同一轮批量插入时 created_at 相同，不能靠它排序）
 export const messages = pgTable("messages", {
   id: uuid("id").primaryKey().defaultRandom(),
+  seq: bigserial("seq", { mode: "number" }).notNull(),
   conversationId: uuid("conversation_id").notNull().references(() => conversations.id, { onDelete: "cascade" }),
   role: text("role").notNull(),  // user / assistant / toolResult
   content: jsonb("content").notNull(),

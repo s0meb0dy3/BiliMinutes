@@ -4,7 +4,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { mkdir, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "./db/index.ts";
 import { videos, transcripts, files } from "./db/schema.ts";
 import { config } from "./config.ts";
@@ -92,7 +92,7 @@ function fmtTime(ms: number): string {
 
 // 把逐字稿格式化成模型易读、可引用的文本（保留句子 id / 时间 / 说话人）
 function formatTranscript(cues: Cue[]): string {
-  const lines = cues.map((c) => `[${c.id}] ${fmtTime(c.startMs)}-${fmtTime(c.endMs)} spk${c.speakerId}: ${c.text}`);
+  const lines = cues.map((c) => `[${c.id}] ${fmtTime(c.startMs)}-${fmtTime(c.endMs)} speakerId=${c.speakerId}: ${c.text}`);
   return `共 ${cues.length} 句。\n${lines.join("\n")}`;
 }
 
@@ -170,12 +170,13 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
       if (!validSpeakerIds.has(speakerId)) throw new Error(`无效的说话人编号：${speakerId}`);
       if (label === undefined && candidateId === undefined) throw new Error("需要提供 label 或 candidateId");
 
-      // 1) 标签：写 transcripts.speakers
+      // 1) 标签：原子合并到 transcripts.speakers（用 jsonb || 避免并发/同轮多次调用互相覆盖）
       if (label !== undefined) {
         const next = String(label).trim();
         if (!next) throw new Error("label 不能为空");
-        const speakers = { ...((t.speakers ?? {}) as Record<string, string>), [speakerId]: next };
-        await db.update(transcripts).set({ speakers }).where(eq(transcripts.id, t.id));
+        await db.update(transcripts)
+          .set({ speakers: sql`coalesce(${transcripts.speakers}, '{}'::jsonb) || jsonb_build_object(${speakerId}::text, ${next}::text)` })
+          .where(eq(transcripts.id, t.id));
       }
 
       // 2) 头像：null 移除；否则把本回合内存里的候选头像写盘并登记 files
@@ -213,6 +214,8 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
   const inspectFaces: AgentTool = {
     name: "inspect_faces",
     label: "检查画面人物",
+    // 采帧要操作播放器、且扩展同一时刻只能截一个区间，必须串行
+    executionMode: "sequential",
     description:
       "截取当前视频某一小段（毫秒，区间不超过 20 秒）的画面并检测人脸，返回最多 3 张带编号框的图片和候选头像。用于给说话人配头像；候选编号见图片上的标注，仅本次分析有效。",
     parameters: {

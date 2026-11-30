@@ -57,7 +57,7 @@ export async function conversationsRoutes(app: FastifyInstance) {
 
     const msgs = await db.select().from(messages)
       .where(eq(messages.conversationId, id))
-      .orderBy(messages.createdAt);
+      .orderBy(messages.seq);
 
     return { conversation: conv, messages: msgs };
   });

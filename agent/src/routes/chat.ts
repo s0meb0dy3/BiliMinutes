@@ -10,6 +10,7 @@ import { createAgent } from "../agent.ts";
 import { tools as baseTools, createVideoTools } from "../tools.ts";
 import { waitForAudio } from "../audio-broker.ts";
 import { waitForFaces } from "../face-broker.ts";
+import { normalizeHistory } from "../history.ts";
 
 const chatBody = z.object({ conversationId: z.string().uuid(), text: z.string().min(1) });
 
@@ -60,8 +61,9 @@ export async function chatRoutes(app: FastifyInstance) {
     // 读历史
     const historyRows = await db.select().from(messages)
       .where(eq(messages.conversationId, conversationId))
-      .orderBy(messages.createdAt);
-    const history = historyRows.map((r) => r.content as any);
+      .orderBy(messages.seq);
+    // 重排/修复历史，保证 toolResult 紧跟在对应 tool_calls 之后（否则接口 400）
+    const history = normalizeHistory(historyRows);
 
     // 接管响应，开始 SSE（send 要先定义：视频工具会用它发 need_audio）
     reply.hijack();
@@ -150,7 +152,8 @@ export async function chatRoutes(app: FastifyInstance) {
           return { ...m, content: m.content.filter((b: any) => b.type === "text") };
         }
         return m;
-      });
+      }).filter((m) => !(m.role === "assistant" && Array.isArray(m.content) && m.content.length === 0));
+      // 空 assistant（通常是请求报错）不落库，避免污染历史
       if (toStore.length) {
         await db.insert(messages).values(toStore.map((m) => ({ conversationId, role: m.role, content: m })));
       }
