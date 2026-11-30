@@ -5,7 +5,7 @@ import { setupAuth } from "./views/auth.js";
 import { setupConversations } from "./views/conversations.js";
 import { createChatView } from "./views/chat.js";
 import { createTranscriptView } from "./views/transcript.js";
-import { getActiveVideoContext, captureAudioBlob, captureFrames, seekVideo } from "./lib/page.js";
+import { getActiveVideoContext, getVideoDetails, captureAudioBlob, captureFrames, seekVideo } from "./lib/page.js";
 import { detectAndCrop } from "./lib/face.js";
 
 const authEl = document.querySelector("#auth");
@@ -62,9 +62,10 @@ const chatView = createChatView({
   // 草稿首条消息：现读一次页面并固定快照；在视频页则建/复用视频→建带 videoId 的会话
   onCreateConversation: async (title) => {
     const fresh = await getActiveVideoContext().catch(() => null);
-    const snap = fresh?.context ?? null;
-    if (snap) {
+    if (fresh?.context) {
       currentTabId = fresh.tabId;
+      // 建会话时抓一次更全的视频详情（含 UP 简介/认证），供 get_video_info 使用
+      const snap = await getVideoDetails(fresh.tabId, fresh.context.key).catch(() => fresh.context);
       pageVideo = snap;
       pageVideoKey = snap.key;
       const { video } = await apiJson("/videos", { method: "POST", body: { sourceUrl: snap.url, context: snap } });

@@ -41,7 +41,18 @@ export async function videosRoutes(app: FastifyInstance) {
     if (!sourceKey) return reply.code(400).send({ error: { code: "invalid_body", message: "无法确定视频标识（需要 context.key 或 B 站链接）" } });
 
     const [existing] = await db.select().from(videos).where(eq(videos.sourceKey, sourceKey)).limit(1);
-    if (existing) return reply.code(200).send({ video: pickVideo(existing) });
+    if (existing) {
+      // 老视频可能缺简介/UP 资料：本次带了更全字段就合并补写 context
+      const extra = context ?? {};
+      const hasNew = ["description", "ownerMid", "ownerBio", "ownerVerify", "duration", "partTitle"]
+        .some((k) => extra[k] != null && extra[k] !== "");
+      if (hasNew) {
+        const merged = { ...((existing.context ?? {}) as Record<string, any>), ...extra };
+        const [updated] = await db.update(videos).set({ context: merged as any }).where(eq(videos.id, existing.id)).returning();
+        return reply.code(200).send({ video: pickVideo(updated) });
+      }
+      return reply.code(200).send({ video: pickVideo(existing) });
+    }
 
     const [created] = await db.insert(videos).values({
       sourceKey,

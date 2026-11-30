@@ -33,6 +33,57 @@ export async function getActiveVideoContext() {
   return { context, tabId: tab.id };
 }
 
+// 建会话时抓一次视频详情（含 UP 简介/认证），供后端 get_video_info 使用；轮询不要用它（会联网）
+export async function getVideoDetails(tabId, expectedKey) {
+  const [res] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    args: [expectedKey || null],
+    func: async (expectedKey) => {
+      const m = location.pathname.match(/\/video\/(BV[\w]+)/);
+      const bvid = m && m[1];
+      const v = window.__INITIAL_STATE__ && window.__INITIAL_STATE__.videoData;
+      if (!bvid || !v || v.bvid !== bvid) throw new Error("未找到视频信息，请确认在 B 站视频页");
+      const part = Number(new URL(location.href).searchParams.get("p") || 1);
+      const page = (v.pages || []).find((p) => p.page === part);
+      if (!page) throw new Error("未找到分P信息");
+      const key = `${bvid}:${String(page.cid)}`;
+      if (expectedKey && key !== expectedKey) throw new Error("页面视频已切换");
+      const owner = v.owner || {};
+      const out = {
+        bvid,
+        cid: String(page.cid),
+        part,
+        title: v.title,
+        owner: owner.name || "",
+        ownerMid: owner.mid ? String(owner.mid) : null,
+        description: v.desc || "",
+        duration: Number(page.duration) || Number(v.duration) || null,
+        partTitle: page.part || "",
+        key,
+        url: `https://www.bilibili.com/video/${bvid}`,
+      };
+      // UP 主简介 / 认证（失败就跳过，不影响其它字段）
+      if (owner.mid) {
+        try {
+          const r = await fetch(`https://api.bilibili.com/x/web-interface/card?mid=${encodeURIComponent(owner.mid)}`, { credentials: "include" });
+          const j = await r.json();
+          const card = j && j.data && j.data.card;
+          if (card) {
+            out.ownerBio = card.sign || "";
+            out.ownerVerify = (card.Official && card.Official.title) || (card.official && card.official.title) || "";
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      return out;
+    },
+  });
+  if (!res?.result) throw new Error("获取视频详情失败");
+  return res.result;
+}
+
 // 在页面里 fetch 音轨并缓存到 window.__vtAudio；expectedKey 用于核对“是不是同一个视频”
 async function fetchAudioInfo(tabId, expectedKey) {
   const [res] = await chrome.scripting.executeScript({

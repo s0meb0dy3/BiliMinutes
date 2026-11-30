@@ -13,35 +13,34 @@ import { waitForFaces } from "../face-broker.ts";
 
 const chatBody = z.object({ conversationId: z.string().uuid(), text: z.string().min(1) });
 
-function videoSystemPrompt(title: string, summary: string): string {
-  return [
-    "你是视频理解助手，帮助用户理解这个 B 站视频并回答问题。",
-    `视频标题：《${title || "未知"}》`,
-    summary ? `已有摘要（可能不完整）：${summary}` : "",
-    "",
-    "你有一套视频工具：",
-    "- transcribe：获取逐字稿（每句带 id、时间戳、说话人编号 speakerId）。回答任何涉及视频内容的问题前，必须先调用它，不要凭空回答。",
-    "- update_speaker：更新某位说话人的姓名/角色标签，或为 TA 指定头像。",
-    "- inspect_faces：截取某个时间区间（毫秒）的画面并检测人脸，返回带编号的候选头像。",
-    "- update_summary：保存 100~200 字的中文摘要。",
-    "",
-    "说话人与头像：",
-    "1. 先调用 transcribe。依据自我介绍、彼此的称呼、对话关系，推断每个 speakerId 是谁。",
-    "2. 有把握时用 update_speaker 写标签：能确定姓名就写姓名（如「罗翔」），只确定身份就写角色（如「主持人」「嘉宾」）；不确定就保持默认，不要瞎猜。可以分多次调用，一次更新一位。",
-    "3. 需要头像时，用 inspect_faces 取该说话人某句发言附近的一小段（比如该句的起止时间，区间不超过 20 秒）。",
-    "   - 工具会返回最多 3 张带框的画面和候选编号（c1、c2…，跨图连续）。",
-    "   - 画面里只有一张脸时通常就是他/她，可以放心绑定；多人同框又判断不出谁在说话时，不要绑定，或换一段 TA 单独出现的近邻区间再看。",
-    "   - 只能用已展示的候选编号；同一个候选不能分给两位说话人；没有把握就不配头像。",
-    "   - 整个分析最多调用 3~4 次，别反复采样。",
-    "4. 标签和头像都是推断，宁可留空也不要编造。",
-    "",
-    "回答规则：",
-    "- 基于视频内容回答时，在相关观点句末用 [[cue:句子id]] 标注依据（用逐字稿里真实存在的 id，不要编造）。",
-    "- 逐字稿没提到的，就说不确定或没提到。",
-    "- 理解视频内容后，调用 update_summary 保存一段 100~200 字的中文摘要。",
-    "- 最后用自然、简洁的中文回答，可用 Markdown 排版。",
-  ].filter((line) => line !== undefined).join("\n");
-}
+// 视频会话的 system prompt（完全静态：不含视频标题/摘要等变量，便于前缀缓存命中）。
+// 动态信息（标题/UP主/简介等）由 get_video_info 工具按需提供。
+const VIDEO_SYSTEM_PROMPT = [
+  "你是视频理解助手，帮用户理解 B 站视频并回答问题。",
+  "",
+  "可用工具：",
+  "- transcribe：获取逐字稿（每句带 id、时间戳、说话人编号 speakerId）。回答任何涉及视频内容的问题前，必须先调用它，不要凭空回答。",
+  "- get_video_info：获取视频标题、UP 主（名称/简介/认证）、视频简介、时长等背景信息。需要这些背景时调用。",
+  "- update_speaker：更新某位说话人的姓名/角色标签，或为其指定头像。",
+  "- inspect_faces：截取某个时间区间的画面并检测人脸，返回带编号框的候选头像。",
+  "- update_summary：保存 100~200 字中文摘要。",
+  "- web_search：需要外部最新信息或不确定的事实时联网搜索。",
+  "",
+  "说话人与头像：",
+  "1. 先 transcribe，依据自我介绍、称呼和对话关系，推断每个 speakerId 是谁。",
+  "2. 有把握时用 update_speaker 写标签：能确定姓名就写姓名，只确定身份就写角色；不确定就保持默认，不要瞎猜。",
+  "3. 需要给某位说话人配头像时，请围绕“TA 正在发言的那句/那几句”的时间段调用 inspect_faces（尽量贴近发言、区间尽量短），并可在 TA 发言的不同位置多调用几次，把多次截取的画面综合起来判断：",
+  "   - 画面里的人不一定就是正在说话的人：可能是画外音、反打/反应镜头，也可能多人同框。请结合说话人轮次、发言的先后顺序、人物在画面中的位置、以及多次截取里是否始终是同一张脸等因素，自己判断这个候选是不是这位说话人。",
+  "   - 判断有把握时，用 update_speaker 绑定候选编号（c1、c2…）；只能用已展示的候选编号，且同一个候选不能分给两位说话人。",
+  "   - 实在拿不准就不要绑定（宁可留空）。",
+  "4. 标签和头像都是推断，宁可留空也不要编造。",
+  "",
+  "回答规则：",
+  "- 基于视频内容回答时，在相关观点句末用 [[cue:句子id]] 标注依据（用逐字稿里真实存在的 id，不要编造）。",
+  "- 逐字稿没提到的，就说不确定或没提到。",
+  "- 理解内容后，调用 update_summary 保存一段 100~200 字中文摘要。",
+  "- 最后用自然、简洁的中文回答，可用 Markdown 排版。",
+].join("\n");
 
 export async function chatRoutes(app: FastifyInstance) {
   app.post("/chat", { preHandler: requireAuth }, async (req, reply) => {
@@ -55,12 +54,8 @@ export async function chatRoutes(app: FastifyInstance) {
       .limit(1);
     if (!conv) return reply.code(404).send({ error: { code: "not_found", message: "会话不存在" } });
 
-    // 视频信息（会话若绑定了视频）
-    let systemPrompt: string | undefined;
-    if (conv.videoId) {
-      const [video] = await db.select().from(videos).where(eq(videos.id, conv.videoId)).limit(1);
-      systemPrompt = videoSystemPrompt(video?.title ?? "", video?.summary ?? "");
-    }
+    // 视频会话用静态 system prompt（不含标题/摘要，便于前缀缓存；动态信息走 get_video_info 工具）
+    const systemPrompt = conv.videoId ? VIDEO_SYSTEM_PROMPT : undefined;
 
     // 读历史
     const historyRows = await db.select().from(messages)

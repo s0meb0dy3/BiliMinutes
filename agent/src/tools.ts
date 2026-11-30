@@ -248,5 +248,40 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     },
   };
 
-  return [transcribe, updateSummary, updateSpeaker, inspectFaces];
+  // 视频背景信息：标题 / UP主 / 视频简介等，供模型按需获取（不挤进静态 system prompt）
+  const getVideoInfo: AgentTool = {
+    name: "get_video_info",
+    label: "视频信息",
+    description: "获取当前视频的背景信息：标题、UP 主（名称/简介/认证）、视频简介、时长、分P标题等。需要这些背景时调用。",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    execute: async () => {
+      const [v] = await db.select().from(videos).where(eq(videos.id, videoId)).limit(1);
+      if (!v) throw new Error("视频不存在");
+      const c = (v.context ?? {}) as Record<string, any>;
+      const info = {
+        title: v.title ?? c.title ?? null,
+        owner: {
+          name: c.owner ?? c.uploader?.name ?? null,
+          mid: c.ownerMid ?? null,
+          bio: c.ownerBio ?? null,
+          verification: c.ownerVerify ?? null,
+        },
+        description: c.description ?? null,
+        durationSec: c.duration ?? null,
+        part: c.partTitle ?? (c.part ? `P${c.part}` : null),
+      };
+      const lines = [
+        `标题：${info.title ?? "暂无"}`,
+        `UP主：${info.owner.name ?? "暂无"}`,
+        info.owner.bio ? `UP主简介：${info.owner.bio}` : "",
+        info.owner.verification ? `UP主认证：${info.owner.verification}` : "",
+        info.description ? `视频简介：${info.description}` : "视频简介：暂无",
+        info.durationSec ? `时长：${Math.round(info.durationSec)} 秒` : "",
+        info.part ? `分P：${info.part}` : "",
+      ].filter(Boolean);
+      return { content: [{ type: "text", text: lines.join("\n") }], details: info };
+    },
+  };
+
+  return [transcribe, getVideoInfo, updateSummary, updateSpeaker, inspectFaces];
 }

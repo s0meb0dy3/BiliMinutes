@@ -117,6 +117,7 @@ messages
 | 工具 | 参数 | 行为 |
 |---|---|---|
 | `transcribe` | 无（绑定当前 video） | **读库缓存**：有逐字稿直接返回；无则跑百炼 ASR→落库→返回**句子级全文**；成功后**删除音频文件** |
+| `get_video_info` | 无（绑定当前 video） | 读 `videos.context` 返回**标题 / UP主(名称/简介/认证) / 视频简介 / 时长 / 分P**；缺字段返回“暂无”。动态信息走工具、不进 system prompt |
 | `update_speaker` | `speakerId, label?, candidateId?` | 更新标签到 `transcripts.speakers`；`candidateId` 选头像时写 `files(kind=avatar)`（null 移除） |
 | `update_summary` | `summary` | 写 `videos.summary` |
 | `inspect_faces` | `startMs, endMs`（≤20s） | 经 SSE 请扩展在区间内**每 1s 采样**帧、MediaPipe 检测人脸，从有脸帧挑最多 **3 张**画框标注（全局连续编号 c1、c2…）；返回候选 `candidateId` + 带框图；规则照搬（仅本次有效、只能用已展示候选、同候选不给两人） |
@@ -173,7 +174,8 @@ sequenceDiagram
 
 ### 7.4 上下文策略（避免逐字稿撑爆历史）
 
-- 每轮视频 `/chat` 的 system prompt 带「视频信息 + 当前 summary + 规则」，**不自动塞全文**。
+- **system prompt 完全静态**（不含视频标题/摘要等变量），视频动态信息（标题/UP主/简介）改由 `get_video_info` 工具按需返回——这样 system prompt + 工具定义这段长前缀可**跨会话/跨轮命中前缀缓存**（动态内容若写进 system prompt 会让缓存从第一个 token 分叉）。
+- 所有视频会话注册**同一套工具**（不能按数据有无增减工具，否则工具 schema 不同也会破坏前缀缓存）。
 - 模型需要原文时调 `transcribe`（缓存命中，不花钱），当轮工具结果给全文。
 - **落库的 `messages` 里，把 `transcribe` 工具结果替换成简短标记**（如 `{cached, cueCount}`），避免历史每轮携带几万字；下轮需要再读就重调（缓存）。
 - 系统提示硬规则：**回答任何涉及视频内容的问题前，必须先调用 `transcribe`**，防止模型不转写就瞎答。
