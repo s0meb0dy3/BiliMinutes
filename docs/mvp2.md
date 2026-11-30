@@ -233,9 +233,9 @@ sequenceDiagram
 | **2-3** | `/chat` 接视频工具 + system prompt；「转写」页（paragraphize 段落化渲染） | 页面上看到逐字稿 |
 | **2-4** | `update_summary` + `web_search` → `videos.summary`；「总结」页 | 出摘要 |
 | **2-5** | 视频问答：system prompt 带 summary、模型按需 `transcribe` 取原文 | 能基于视频连续追问 |
-| **2-6** | `inspect_faces` RPC + `update_speaker` + 扩展截帧/MediaPipe/裁头像 | 转写页出现说话人头像 |
+| **2-6** | `inspect_faces`（区间≤20s，每1s采样，最多3张带框图）+ `update_speaker`（标签/头像）+ 扩展 MediaPipe 检测/画框/裁头像；转写页段落化 + 头像 + 句子/`[[cue:id]]` 点击跳转 | 转写页按说话人分段显示头像；点句子跳到原视频时间 |
 
-2-1~2-5 是主链；2-6 头像独立、可延后。
+**状态**：2-0~2-6 均已实现（`agent/scripts/verify-2-6.ts` 覆盖工具层，真实 Chrome 端到端待人工验收）。
 
 ## 11. 环境变量 & 部署
 
