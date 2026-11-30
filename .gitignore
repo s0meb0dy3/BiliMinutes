@@ -46,3 +46,6 @@ Thumbs.db
 
 # 视频/头像等运行时文件
 agent/data/
+
+# 架构图工具产物
+.archify/
