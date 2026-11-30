@@ -85,6 +85,13 @@ function renderParagraph(p, indexById, avatarUrls, speakers, onSeek) {
 }
 
 export function createTranscriptView({ bodyEl, onSeek }) {
+  let objectUrls = []; // 头像 blob URL，重渲染前要 revoke，避免泄漏
+
+  function revokeAvatars() {
+    for (const url of objectUrls) URL.revokeObjectURL(url);
+    objectUrls = [];
+  }
+
   function empty(text) {
     bodyEl.replaceChildren();
     const div = document.createElement("div");
@@ -94,6 +101,7 @@ export function createTranscriptView({ bodyEl, onSeek }) {
   }
 
   async function load(conversation) {
+    revokeAvatars();
     bodyEl.replaceChildren();
     if (!conversation?.videoId) return empty("这个会话没有关联视频");
     let data;
@@ -108,6 +116,7 @@ export function createTranscriptView({ bodyEl, onSeek }) {
     const ids = Array.from(new Set(cues.map((c) => c.speakerId)));
     const indexById = new Map(ids.map((id, i) => [id, i]));
     const avatarUrls = await resolveAvatars(conversation.videoId, ids, avatars);
+    for (const url of Object.values(avatarUrls)) if (url.startsWith("blob:")) objectUrls.push(url);
     const paragraphs = paragraphize(cues);
 
     const wrap = document.createElement("div");

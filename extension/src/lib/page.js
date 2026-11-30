@@ -145,19 +145,39 @@ async function readChunk(tabId, offset, size) {
   return res.result;
 }
 
+// 释放页面里缓存的音频字节（上传/读取完成后调用，避免整段音频长期占页面内存）
+export async function releaseAudio(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      func: () => {
+        window.__vtAudio = null;
+      },
+    });
+  } catch {
+    /* 页面可能已切走，忽略 */
+  }
+}
+
 // 在页面取到完整音频 Blob；expectedKey 传入页面脚本核对
 export async function captureAudioBlob(tabId, expectedKey) {
   const info = await fetchAudioInfo(tabId, expectedKey);
   const parts = [];
-  let offset = 0;
-  const CHUNK = 4 * 1024 * 1024;
-  while (offset < info.size) {
-    const { base64, done } = await readChunk(tabId, offset, CHUNK);
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    if (!bytes.length) throw new Error("音频分片为空");
-    parts.push(bytes);
-    offset += bytes.length;
-    if (done) break;
+  try {
+    let offset = 0;
+    const CHUNK = 4 * 1024 * 1024;
+    while (offset < info.size) {
+      const { base64, done } = await readChunk(tabId, offset, CHUNK);
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      if (!bytes.length) throw new Error("音频分片为空");
+      parts.push(bytes);
+      offset += bytes.length;
+      if (done) break;
+    }
+  } finally {
+    // 读完就释放页面里的整段音频，别让它一直占着标签页内存
+    await releaseAudio(tabId);
   }
   return new Blob(parts, { type: info.type });
 }
