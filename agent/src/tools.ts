@@ -1,11 +1,15 @@
 // 工具定义：所有 Agent 工具都集中在这里。
 // - 通用工具（静态）：get_weather / web_search，供纯聊天使用
-// - 视频工具（工厂）：createVideoTools(videoId)，按会话绑定视频，含 transcribe / update_summary
+// - 视频工具（工厂）：createVideoTools(videoId)，按会话绑定视频，含 transcribe / update_summary / update_speaker / inspect_faces
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { mkdir, writeFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { db } from "./db/index.ts";
-import { videos } from "./db/schema.ts";
+import { videos, transcripts, files } from "./db/schema.ts";
+import { config } from "./config.ts";
 import { transcribeVideo, type Cue } from "./transcribe.ts";
+import type { InspectFacesResult } from "./face-broker.ts";
 
 // ============ 通用工具 ============
 
@@ -92,12 +96,20 @@ function formatTranscript(cues: Cue[]): string {
   return `共 ${cues.length} 句。\n${lines.join("\n")}`;
 }
 
-// 视频会话的工具集：绑定某个 videoId；hooks.ensureAudio 在缺音频时触发（改由扩展上传）
+// 视频会话的工具集：绑定某个 videoId。
+// hooks.ensureAudio：缺音频时触发（改由扩展上传）。
+// hooks.inspectFaces：请扩展在区间内截帧+检测人脸，返回候选帧（含头像）。
 export interface VideoToolHooks {
   ensureAudio?: () => Promise<void>;
+  inspectFaces?: (range: { startMs: number; endMs: number }) => Promise<InspectFacesResult>;
 }
 
 export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): AgentTool[] {
+  // 本回合的候选头像内存：candidateId → 裁剪好的 jpeg(base64)。请求结束即丢。
+  const candidateAvatars = new Map<string, string>();
+  const shownCandidates = new Set<string>();      // 已展示给模型的候选（只允许选这些）
+  const speakerFaces = new Map<string, string>(); // speakerId → candidateId（同一候选不给两人）
+
   const transcribe: AgentTool = {
     name: "transcribe",
     label: "获取逐字稿",
@@ -133,5 +145,108 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     },
   };
 
-  return [transcribe, updateSummary];
+  // 更新说话人：写标签（姓名/角色）或从候选里选头像
+  const updateSpeaker: AgentTool = {
+    name: "update_speaker",
+    label: "更新说话人",
+    description:
+      "更新某位说话人的姓名/角色标签，或为 TA 指定头像。省略的字段保持不变；candidateId 为 null 表示移除头像。",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["speakerId"],
+      properties: {
+        speakerId: { type: "string", description: "逐字稿里已有的说话人编号" },
+        label: { type: "string", minLength: 1, description: "姓名或角色，如 主持人 / 罗翔" },
+        candidateId: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }], description: "inspect_faces 返回的候选编号" },
+      },
+    },
+    execute: async (_toolCallId, params) => {
+      const { speakerId, label, candidateId } = params as { speakerId: string; label?: string; candidateId?: string | null };
+      const [t] = await db.select().from(transcripts).where(eq(transcripts.videoId, videoId)).limit(1);
+      if (!t) throw new Error("还没有逐字稿，请先调用 transcribe");
+      const cues = (t.cues ?? []) as Cue[];
+      const validSpeakerIds = new Set(cues.map((c) => c.speakerId));
+      if (!validSpeakerIds.has(speakerId)) throw new Error(`无效的说话人编号：${speakerId}`);
+      if (label === undefined && candidateId === undefined) throw new Error("需要提供 label 或 candidateId");
+
+      // 1) 标签：写 transcripts.speakers
+      if (label !== undefined) {
+        const next = String(label).trim();
+        if (!next) throw new Error("label 不能为空");
+        const speakers = { ...((t.speakers ?? {}) as Record<string, string>), [speakerId]: next };
+        await db.update(transcripts).set({ speakers }).where(eq(transcripts.id, t.id));
+      }
+
+      // 2) 头像：null 移除；否则把本回合内存里的候选头像写盘并登记 files
+      if (candidateId !== undefined) {
+        if (candidateId === null) {
+          const rows = await db.select().from(files).where(eq(files.videoId, videoId));
+          for (const f of rows) {
+            if (f.kind !== "avatar" || f.label !== speakerId) continue;
+            await unlink(join(config.dataDir, f.path)).catch(() => {});
+            await db.delete(files).where(eq(files.id, f.id));
+          }
+          speakerFaces.delete(speakerId);
+        } else {
+          if (!shownCandidates.has(candidateId)) throw new Error("只能引用已展示的 candidateId");
+          for (const [sid, cid] of speakerFaces) if (sid !== speakerId && cid === candidateId) throw new Error("同一个头像候选不能分给两位说话人");
+          const avatar = candidateAvatars.get(candidateId);
+          if (!avatar) throw new Error("候选头像已失效，请重新 inspect_faces");
+          const relPath = join(videoId, `avatar-${speakerId}.jpg`);
+          const absPath = join(config.dataDir, relPath);
+          await mkdir(join(config.dataDir, videoId), { recursive: true });
+          const buf = Buffer.from(avatar, "base64");
+          await writeFile(absPath, buf);
+          // 同说话人旧头像先删
+          const rows = await db.select().from(files).where(eq(files.videoId, videoId));
+          for (const f of rows) if (f.kind === "avatar" && f.label === speakerId) await db.delete(files).where(eq(files.id, f.id));
+          await db.insert(files).values({ videoId, kind: "avatar", label: speakerId, path: relPath, size: buf.length });
+          speakerFaces.set(speakerId, candidateId);
+        }
+      }
+      return { content: [{ type: "text", text: "已更新说话人" }], details: { speakerId, label, candidateId } };
+    },
+  };
+
+  // 检查一小段画面里的人脸：扩展截帧+检测+裁头像，服务端把候选头像存内存、把带框图给模型
+  const inspectFaces: AgentTool = {
+    name: "inspect_faces",
+    label: "检查画面人物",
+    description:
+      "截取当前视频某一小段（毫秒，区间不超过 20 秒）的画面并检测人脸，返回最多 3 张带编号框的图片和候选头像。用于给说话人配头像；候选编号见图片上的标注，仅本次分析有效。",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: ["startMs", "endMs"],
+      properties: {
+        startMs: { type: "integer", minimum: 0 },
+        endMs: { type: "integer", minimum: 0 },
+      },
+    },
+    execute: async (_toolCallId, params) => {
+      const { startMs, endMs } = params as { startMs: number; endMs: number };
+      if (!(endMs > startMs) || endMs - startMs > 20_000) throw new Error("采帧区间必须为正且不超过 20 秒");
+      if (!hooks.inspectFaces) throw new Error("当前环境不支持采帧");
+      const r = await hooks.inspectFaces({ startMs, endMs });
+      const frames = (r?.frames ?? []).filter((f) => f.image && f.faces?.length);
+      if (r?.status !== "ok" || !frames.length) {
+        return { content: [{ type: "text", text: `未取到可用画面（${r?.reason ?? "no_faces"}）` }], details: { status: "unavailable" } };
+      }
+      const lines: string[] = [];
+      const content: any[] = [];
+      frames.forEach((f, i) => {
+        for (const face of f.faces) {
+          candidateAvatars.set(face.candidateId, face.avatar);
+          shownCandidates.add(face.candidateId);
+          lines.push(`${face.candidateId}：第 ${i + 1} 张图（${fmtTime(f.timeMs)}）`);
+        }
+        content.push({ type: "image", data: f.image, mimeType: "image/jpeg" });
+      });
+      content.unshift({ type: "text", text: `检测到 ${lines.length} 张人脸：\n${lines.join("\n")}` });
+      return { content, details: { count: lines.length, frameCount: frames.length } };
+    },
+  };
+
+  return [transcribe, updateSummary, updateSpeaker, inspectFaces];
 }

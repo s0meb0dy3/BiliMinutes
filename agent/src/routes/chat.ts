@@ -1,5 +1,6 @@
 // /chat：接 Agent，边跑边用 SSE 推 thinking/text/tool；视频会话缺音频时发 need_audio 让扩展上传。
 import type { FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
@@ -8,20 +9,38 @@ import { requireAuth } from "../middleware/auth.ts";
 import { createAgent } from "../agent.ts";
 import { tools as baseTools, createVideoTools } from "../tools.ts";
 import { waitForAudio } from "../audio-broker.ts";
+import { waitForFaces } from "../face-broker.ts";
 
 const chatBody = z.object({ conversationId: z.string().uuid(), text: z.string().min(1) });
 
 function videoSystemPrompt(title: string, summary: string): string {
   return [
-    "你是视频理解助手，回答关于这个 B 站视频的问题。",
-    `视频标题：《${title || "未知"}》。`,
+    "你是视频理解助手，帮助用户理解这个 B 站视频并回答问题。",
+    `视频标题：《${title || "未知"}》`,
     summary ? `已有摘要（可能不完整）：${summary}` : "",
-    "规则：",
-    "1) 回答任何涉及视频内容的问题前，必须先调用 transcribe 获取逐字稿，不要凭空回答。",
-    "2) 引用视频里的观点时，在句末用 [[cue:句子id]] 标注依据（用逐字稿里的真实 id）。",
-    "3) 逐字稿没提到的，就说不确定或没提到。",
-    "4) 理解视频内容后，调用 update_summary 保存一段 100~200 字的中文摘要。",
-  ].filter(Boolean).join("\n");
+    "",
+    "你有一套视频工具：",
+    "- transcribe：获取逐字稿（每句带 id、时间戳、说话人编号 speakerId）。回答任何涉及视频内容的问题前，必须先调用它，不要凭空回答。",
+    "- update_speaker：更新某位说话人的姓名/角色标签，或为 TA 指定头像。",
+    "- inspect_faces：截取某个时间区间（毫秒）的画面并检测人脸，返回带编号的候选头像。",
+    "- update_summary：保存 100~200 字的中文摘要。",
+    "",
+    "说话人与头像：",
+    "1. 先调用 transcribe。依据自我介绍、彼此的称呼、对话关系，推断每个 speakerId 是谁。",
+    "2. 有把握时用 update_speaker 写标签：能确定姓名就写姓名（如「罗翔」），只确定身份就写角色（如「主持人」「嘉宾」）；不确定就保持默认，不要瞎猜。可以分多次调用，一次更新一位。",
+    "3. 需要头像时，用 inspect_faces 取该说话人某句发言附近的一小段（比如该句的起止时间，区间不超过 20 秒）。",
+    "   - 工具会返回最多 3 张带框的画面和候选编号（c1、c2…，跨图连续）。",
+    "   - 画面里只有一张脸时通常就是他/她，可以放心绑定；多人同框又判断不出谁在说话时，不要绑定，或换一段 TA 单独出现的近邻区间再看。",
+    "   - 只能用已展示的候选编号；同一个候选不能分给两位说话人；没有把握就不配头像。",
+    "   - 整个分析最多调用 3~4 次，别反复采样。",
+    "4. 标签和头像都是推断，宁可留空也不要编造。",
+    "",
+    "回答规则：",
+    "- 基于视频内容回答时，在相关观点句末用 [[cue:句子id]] 标注依据（用逐字稿里真实存在的 id，不要编造）。",
+    "- 逐字稿没提到的，就说不确定或没提到。",
+    "- 理解视频内容后，调用 update_summary 保存一段 100~200 字的中文摘要。",
+    "- 最后用自然、简洁的中文回答，可用 Markdown 排版。",
+  ].filter((line) => line !== undefined).join("\n");
 }
 
 export async function chatRoutes(app: FastifyInstance) {
@@ -58,22 +77,35 @@ export async function chatRoutes(app: FastifyInstance) {
     });
     const send = (payload: unknown) => reply.raw.write(`data: ${JSON.stringify(payload)}\n\n`);
 
-    // 视频工具：缺音频时发 need_audio 让扩展上传，并挂起等待
+    // 视频工具：缺音频时发 need_audio 让扩展上传；采帧时发 capture_faces 让扩展截帧检测
     let agentTools: any[] | undefined;
     if (conv.videoId) {
       const videoId = conv.videoId;
+      const [videoRow] = await db.select({ sourceKey: videos.sourceKey }).from(videos).where(eq(videos.id, videoId)).limit(1);
+      const videoKey = videoRow?.sourceKey;
+
       const ensureAudio = async () => {
         const [t] = await db.select({ id: transcripts.id }).from(transcripts).where(eq(transcripts.videoId, videoId)).limit(1);
         if (t) return; // 已有逐字稿，无需音频
         const [a] = await db.select({ id: files.id }).from(files)
           .where(and(eq(files.videoId, videoId), eq(files.kind, "audio"))).limit(1);
         if (a) return; // 已有音频
-        const [video] = await db.select({ sourceKey: videos.sourceKey }).from(videos).where(eq(videos.id, videoId)).limit(1);
         // single-flight：只有第一个请求会发 need_audio；其余共享同一等待；超时放宽到 5 分钟（够长视频上传）
-        const ok = await waitForAudio(videoId, () => send({ type: "need_audio", videoId, videoKey: video?.sourceKey }), 300_000);
+        const ok = await waitForAudio(videoId, () => send({ type: "need_audio", videoId, videoKey }), 300_000);
         if (!ok) throw new Error("未获取到音频（可能页面已切走、上传超时或抓取失败）");
       };
-      agentTools = [...baseTools, ...createVideoTools(videoId, { ensureAudio })];
+
+      // 请扩展在区间内截帧+检测人脸，等它 POST /videos/:id/faces 回传
+      const inspectFaces = async ({ startMs, endMs }: { startMs: number; endMs: number }) => {
+        const requestId = randomUUID();
+        return waitForFaces(
+          requestId,
+          () => send({ type: "capture_faces", requestId, videoId, videoKey, startMs, endMs }),
+          30_000,
+        );
+      };
+
+      agentTools = [...baseTools, ...createVideoTools(videoId, { ensureAudio, inspectFaces })];
     }
 
     const agent = createAgent(history, { systemPrompt, tools: agentTools });
@@ -114,13 +146,16 @@ export async function chatRoutes(app: FastifyInstance) {
     } finally {
       unsubscribe();
 
-      // 落库新增消息；transcribe 的完整逐字稿不进历史，只存标记
+      // 落库新增消息：transcribe 的完整逐字稿、inspect_faces 的图片都不进历史（省空间）
       const newMessages = agent.state.messages.slice(1 + history.length) as any[];
-      const toStore = newMessages.map((m) =>
-        m.role === "toolResult" && m.toolName === "transcribe"
-          ? { ...m, content: [{ type: "text", text: "[逐字稿已获取，正文见 transcripts 表]" }] }
-          : m,
-      );
+      const toStore = newMessages.map((m) => {
+        if (m.role !== "toolResult") return m;
+        if (m.toolName === "transcribe") return { ...m, content: [{ type: "text", text: "[逐字稿已获取，正文见 transcripts 表]" }] };
+        if (Array.isArray(m.content) && m.content.some((b: any) => b.type === "image")) {
+          return { ...m, content: m.content.filter((b: any) => b.type === "text") };
+        }
+        return m;
+      });
       if (toStore.length) {
         await db.insert(messages).values(toStore.map((m) => ({ conversationId, role: m.role, content: m })));
       }

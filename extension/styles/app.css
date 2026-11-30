@@ -150,6 +150,19 @@ details.msg.tool > summary::-webkit-details-marker { display: none; }
 .cue-spk { flex: none; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); font-weight: 600; font-size: var(--fs-sm); }
 .cue-text { flex: 1; min-width: 0; }
 
+/* 转写页：按说话人段落 + 头像 */
+.paragraph { margin: 0 0 22px; }
+.paragraph-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.paragraph-meta .avatar { position: relative; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: var(--line); }
+.avatar-image { display: block; width: 100%; height: 100%; object-fit: cover; }
+.person-name { color: var(--ink); font-weight: 600; font-size: var(--fs-sm); }
+.timestamp { border: 0; padding: 0; background: transparent; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.timestamp:hover { color: var(--accent); }
+.paragraph-text { margin: 0; line-height: 1.9; }
+.sentence { cursor: pointer; border-radius: 3px; }
+.sentence:hover { background: rgba(91, 124, 250, 0.1); }
+.cue-ref { border: 0; padding: 0 2px; background: transparent; color: var(--accent); font-size: var(--fs-sm); cursor: pointer; text-decoration: underline dotted; }
+
 /* ---------- 输入框上方：对话视频胶囊（蓝=正常 / 琥珀=页面不一致） ---------- */
 .chat-hint {
   flex: none;

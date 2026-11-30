@@ -4,7 +4,9 @@ import { getToken, clearToken, apiJson, apiUpload, Unauthorized } from "./api.js
 import { setupAuth } from "./views/auth.js";
 import { setupConversations } from "./views/conversations.js";
 import { createChatView } from "./views/chat.js";
-import { getActiveVideoContext, captureAudioBlob } from "./lib/page.js";
+import { createTranscriptView } from "./views/transcript.js";
+import { getActiveVideoContext, captureAudioBlob, captureFrames, seekVideo } from "./lib/page.js";
+import { detectAndCrop } from "./lib/face.js";
 
 const authEl = document.querySelector("#auth");
 const appEl = document.querySelector("#app");
@@ -27,9 +29,36 @@ let currentTabId = null;
 
 let convView;
 
+// 点击句子/引用 → 跳到 B 站页面对应时间播放（先核对是不是同一个视频）
+async function seekTo(ms) {
+  if (!current?.videoId) return;
+  try {
+    const r = await getActiveVideoContext();
+    if (!r) throw new Error("请先切到该视频页面");
+    if (current.videoKey && r.context.key !== current.videoKey) throw new Error("当前页面不是本会话的视频");
+    await seekVideo(r.tabId, current.videoKey || r.context.key, ms, true);
+  } catch (err) {
+    alert("跳转失败：" + err.message);
+  }
+}
+
+// 服务端要采帧检测人脸 → 扩展在页面截帧、本地检测/裁头像后回传
+async function captureFacesFor({ requestId, videoId, videoKey, startMs, endMs }) {
+  try {
+    if (!currentTabId) throw new Error("没有可用的标签页");
+    const frames = await captureFrames(currentTabId, videoKey, startMs, endMs);
+    const result = await detectAndCrop(frames);
+    await apiJson(`/videos/${videoId}/faces`, { method: "POST", body: { requestId, frames: result.frames } });
+  } catch (err) {
+    await apiJson(`/videos/${videoId}/faces`, { method: "POST", body: { requestId, error: String(err?.message ?? err) } }).catch(() => {});
+  }
+}
+
 const chatView = createChatView({
   titleEl: rightTitle,
   bodyEl: rightBody,
+  onSeek: seekTo,
+  onCaptureFaces: captureFacesFor,
   // 草稿首条消息：现读一次页面并固定快照；在视频页则建/复用视频→建带 videoId 的会话
   onCreateConversation: async (title) => {
     const fresh = await getActiveVideoContext().catch(() => null);
@@ -74,6 +103,9 @@ const chatView = createChatView({
   },
 });
 
+// 转写页视图（独立管理右栏内容）
+const transcriptView = createTranscriptView({ bodyEl: rightBody, onSeek: seekTo });
+
 convView = setupConversations({
   onSelect: (conv) => {
     current = conv;
@@ -110,11 +142,6 @@ function applyTabs() {
   tabTranscript.classList.toggle("active", view === "transcript");
 }
 
-function fmtTime(ms) {
-  const s = Math.floor(ms / 1000);
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
 async function renderSummary() {
   rightTitle.textContent = "总结";
   if (!current?.videoId) return showEmpty("这个会话没有关联视频");
@@ -129,33 +156,7 @@ async function renderSummary() {
 
 async function renderTranscript() {
   rightTitle.textContent = "转写";
-  if (!current?.videoId) return showEmpty("这个会话没有关联视频");
-  let data;
-  try {
-    data = await apiJson(`/videos/${current.videoId}/transcript`);
-  } catch {
-    return showEmpty("逐字稿还没生成（分析中…）");
-  }
-  const { cues = [], speakers = {} } = data.transcript ?? {};
-  rightBody.replaceChildren();
-  const wrap = document.createElement("div");
-  wrap.className = "reader transcript";
-  for (const c of cues) {
-    const row = document.createElement("div");
-    row.className = "cue";
-    const time = document.createElement("span");
-    time.className = "cue-time";
-    time.textContent = fmtTime(c.startMs);
-    const spk = document.createElement("span");
-    spk.className = "cue-spk";
-    spk.textContent = speakers[c.speakerId] || `说话人${Number(c.speakerId) + 1}`;
-    const txt = document.createElement("span");
-    txt.className = "cue-text";
-    txt.textContent = c.text;
-    row.append(time, spk, txt);
-    wrap.append(row);
-  }
-  rightBody.append(wrap);
+  await transcriptView.load(current);
 }
 
 function showView(next) {

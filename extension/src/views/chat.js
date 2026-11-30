@@ -8,12 +8,40 @@ function makeTitle(text) {
   return t.length > 16 ? t.slice(0, 16) + "…" : t;
 }
 
-export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAudio }) {
+export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAudio, onSeek, onCaptureFaces }) {
   let conv = null;
   let abort = null;
   let sending = false;
   let ui = null;
+  let cueMap = new Map(); // 句子 id → 起始毫秒（用于 [[cue:id]] 点击跳转）
   let hint = { variant: "info", text: "", actionLabel: "", action: null }; // 输入框上方胶囊（蓝=正常 / 琥珀=页面不一致）
+
+  const fmt = (ms) => {
+    const s = Math.floor(ms / 1000);
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  };
+
+  // 把正文里的 [[cue:id]] 变成可点击的时间按钮（跳转原视频）
+  function decorate(el) {
+    if (!cueMap.size) return;
+    el.innerHTML = el.innerHTML.replace(/\[\[cue:(\d+)\]\]/g, (m, id) => {
+      const ms = cueMap.get(id);
+      if (ms === undefined) return m;
+      return `<button type="button" class="cue-ref" data-ms="${ms}" title="跳到 ${fmt(ms)}">${fmt(ms)}</button>`;
+    });
+  }
+
+  // 拉取本会话视频的句子时间表，供引用点击
+  async function ensureCueMap(conversation) {
+    cueMap = new Map();
+    if (!conversation?.videoId) return;
+    try {
+      const data = await apiJson(`/videos/${conversation.videoId}/transcript`);
+      for (const c of data.transcript?.cues ?? []) cueMap.set(String(c.id), c.startMs);
+    } catch {
+      /* 还没转写：引用就按原文显示 */
+    }
+  }
 
   const blockText = (content) =>
     typeof content === "string"
@@ -23,8 +51,10 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
   function addBubble(container, who, text, markdown = false) {
     const el = document.createElement("div");
     el.className = "msg " + who;
-    if (markdown) el.innerHTML = renderMarkdown(text);
-    else el.textContent = text;
+    if (markdown) {
+      el.innerHTML = renderMarkdown(text);
+      decorate(el);
+    } else el.textContent = text;
     container.append(el);
     return el;
   }
@@ -123,6 +153,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
       try {
         conv = await onCreateConversation(makeTitle(text));
         titleEl.textContent = conv.title || "新对话";
+        await ensureCueMap(conv);
       } catch (err) {
         addBubble(container, "error", "创建会话失败：" + err.message);
         sending = false;
@@ -144,7 +175,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
         el.className = "msg bot";
         container.append(el);
         let raw = "";
-        append = (t) => { raw += t; el.innerHTML = renderMarkdown(raw); };
+        append = (t) => { raw += t; el.innerHTML = renderMarkdown(raw); decorate(el); };
       } else {
         const d = document.createElement("details");
         d.className = "msg think";
@@ -211,8 +242,26 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
                 note.textContent = "（获取音频失败：" + err.message + "）";
               }
             })();
+          } else if (msg.type === "capture_faces") {
+            // 服务端要采帧检测人脸，请求扩展在页面截帧并回传
+            const note = addBubble(container, "bot", "（正在画面里识别说话人…）");
+            container.scrollTop = container.scrollHeight;
+            void (async () => {
+              try {
+                await onCaptureFaces?.(msg);
+                note.textContent = "（画面已采集）";
+              } catch (err) {
+                note.className = "msg error";
+                note.textContent = "（采帧失败：" + err.message + "）";
+              }
+            })();
           } else if (msg.type === "error") addBubble(container, "error", msg.message);
         }
+      }
+      // 本轮可能刚生成逐字稿：补上句子时间表，再把正文里的 [[cue:id]] 变成可点击
+      if (conv?.videoId) {
+        await ensureCueMap(conv);
+        for (const el of container.querySelectorAll(".msg.bot")) decorate(el);
       }
       container.scrollTop = container.scrollHeight;
     } catch (err) {
@@ -245,6 +294,11 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
     bodyEl.append(messages, hintEl, composer);
 
     composer.onsubmit = (e) => { e.preventDefault(); send(messages, input, sendBtn); };
+    // 点正文里的 [[cue:id]] 时间按钮 → 跳转播放
+    messages.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cue-ref");
+      if (btn) onSeek?.(Number(btn.dataset.ms));
+    });
     input.onkeydown = (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); composer.requestSubmit(); }
     };
@@ -260,10 +314,11 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
     send(ui.messages, ui.input, ui.sendBtn);
   }
 
-  function open(conversation) {
+  async function open(conversation) {
     close();
     conv = conversation;
     titleEl.textContent = conversation.title || "未命名对话";
+    await ensureCueMap(conversation);
     const { messages } = build();
     loadHistory(messages, conversation.id);
   }

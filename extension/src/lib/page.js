@@ -110,3 +110,102 @@ export async function captureAudioBlob(tabId, expectedKey) {
   }
   return new Blob(parts, { type: info.type });
 }
+
+// 点击转写句子/引用时，让 B 站页面跳到指定时间播放；先核对页面视频是不是同一个
+export async function seekVideo(tabId, expectedKey, milliseconds, play = true) {
+  const [res] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    args: [expectedKey || null, milliseconds, play],
+    func: (expectedKey, milliseconds, play) => {
+      const m = location.pathname.match(/\/video\/(BV[\w]+)/);
+      const bvid = m && m[1];
+      const v = window.__INITIAL_STATE__ && window.__INITIAL_STATE__.videoData;
+      const part = Number(new URL(location.href).searchParams.get("p") || 1);
+      const page = v && (v.pages || []).find((p) => p.page === part);
+      const key = bvid && page ? `${bvid}:${String(page.cid)}` : null;
+      if (!key) throw new Error("当前不是 B 站视频页");
+      if (expectedKey && key !== expectedKey) throw new Error("当前页面不是该会话的视频");
+      const video = document.querySelector(".bpx-player-video-wrap video") || document.querySelector("video");
+      if (!video) throw new Error("播放器尚未就绪");
+      video.currentTime = milliseconds / 1000;
+      if (play) video.play().catch(() => {});
+      return true;
+    },
+  });
+  if (!res?.result) throw new Error("跳转失败");
+  return res.result;
+}
+
+// 在区间内每 1 秒截一帧（最多 21 帧），返回 [{ timeMs, dataUrl }]；sentinel 核对页面视频
+export async function captureFrames(tabId, expectedKey, startMs, endMs) {
+  const times = [];
+  for (let t = startMs; t <= endMs && times.length < 21; t += 1000) times.push(Math.round(t));
+
+  const [res] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    args: [expectedKey || null, times],
+    func: async (expectedKey, times) => {
+      const readKey = () => {
+        const m = location.pathname.match(/\/video\/(BV[\w]+)/);
+        const bvid = m && m[1];
+        const v = window.__INITIAL_STATE__ && window.__INITIAL_STATE__.videoData;
+        const part = Number(new URL(location.href).searchParams.get("p") || 1);
+        const page = v && (v.pages || []).find((p) => p.page === part);
+        return bvid && page ? { bvid, cid: String(page.cid), key: `${bvid}:${String(page.cid)}` } : null;
+      };
+      const cur = readKey();
+      if (!cur) throw new Error("当前不是 B 站视频页");
+      if (expectedKey && cur.key !== expectedKey) throw new Error("页面视频已切换");
+
+      const video = document.querySelector(".bpx-player-video-wrap video") || document.querySelector("video");
+      if (!video || !video.videoWidth || !Number.isFinite(video.duration)) throw new Error("播放器尚未就绪");
+
+      const resume = { time: video.currentTime, paused: video.paused };
+      video.pause();
+      const canvas = document.createElement("canvas");
+      const w = Math.min(video.videoWidth, 640);
+      canvas.width = w;
+      canvas.height = Math.round((video.videoHeight * w) / video.videoWidth);
+      const ctx = canvas.getContext("2d");
+
+      const seek = (seconds) =>
+        new Promise((resolve, reject) => {
+          if (!video.seeking && Math.abs(video.currentTime - seconds) <= 0.01) return resolve();
+          const cleanup = () => {
+            clearTimeout(timer);
+            video.removeEventListener("seeked", done);
+          };
+          const done = () => { cleanup(); resolve(); };
+          const timer = setTimeout(() => { cleanup(); reject(new Error("画面定位超时")); }, 4000);
+          video.addEventListener("seeked", done, { once: true });
+          video.currentTime = seconds;
+        });
+
+      const frames = [];
+      const last = Math.max(0, video.duration - 0.05);
+      try {
+        for (const ms of times) {
+          try {
+            await seek(Math.min(ms / 1000, last));
+          } catch {
+            continue;
+          }
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          frames.push({ timeMs: Math.round(video.currentTime * 1000), dataUrl: canvas.toDataURL("image/jpeg", 0.72) });
+        }
+      } finally {
+        const after = readKey();
+        if (after && (!expectedKey || after.key === expectedKey)) {
+          video.currentTime = resume.time;
+          if (!resume.paused) video.play().catch(() => {});
+        }
+      }
+      return frames;
+    },
+  });
+  if (!Array.isArray(res?.result)) throw new Error("采帧失败");
+  return res.result;
+}
+

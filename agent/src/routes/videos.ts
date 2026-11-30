@@ -12,6 +12,7 @@ import { videos, transcripts, files } from "../db/schema.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { config } from "../config.ts";
 import { resolveAudio, rejectAudio } from "../audio-broker.ts";
+import { resolveFaces } from "../face-broker.ts";
 
 const createBody = z.object({
   sourceUrl: z.string().optional(),
@@ -113,6 +114,21 @@ export async function videosRoutes(app: FastifyInstance) {
     for (const f of avatarRows) if (f.label) avatars[f.label] = f.id;
 
     return { transcript: { cues: t.cues, fullText: t.fullText, language: t.language, speakers: (t.speakers ?? {}) as any, avatars } };
+  });
+
+  // 扩展回传采帧结果：按 requestId 唤醒正在等待的 inspect_faces
+  app.post("/videos/:id/faces", { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!z.string().uuid().safeParse(id).success) return reply.code(404).send({ error: { code: "not_found", message: "视频不存在" } });
+    const body = (req.body ?? {}) as { requestId?: string; frames?: unknown; error?: string };
+    if (!body.requestId) return reply.code(400).send({ error: { code: "invalid_body", message: "缺少 requestId" } });
+    if (body.error) {
+      resolveFaces(body.requestId, { status: "unavailable", reason: body.error });
+      return reply.send({ ok: true });
+    }
+    const frames = Array.isArray(body.frames) ? (body.frames as any[]) : [];
+    resolveFaces(body.requestId, { status: "ok", frames });
+    return reply.send({ ok: true });
   });
 
   // 取文件二进制（音频/头像）；按 video 校验，登录即可读该视频产物

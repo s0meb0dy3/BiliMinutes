@@ -1,6 +1,6 @@
 # MVP2 设计：B 站音频 → 百炼转写 → Agent 工具推断说话人/摘要/头像
 
-> 这是 **MVP-2 的最终设计**（讨论定稿，尚未写代码）。落地切片见第 10 节。
+> 这是 **MVP-2 的最终设计**（讨论定稿，已落地 2-0~2-6）。落地切片见第 10 节。
 > 参考实现：`~/projects/bilibili`（VideoTrace 0.6.0）。原则沿用 `AGENTS.md`：**最简单直接的实现、不写多余兜底、中文注释**。
 
 ## 1. 一句话
@@ -119,7 +119,7 @@ messages
 | `transcribe` | 无（绑定当前 video） | **读库缓存**：有逐字稿直接返回；无则跑百炼 ASR→落库→返回**句子级全文**；成功后**删除音频文件** |
 | `update_speaker` | `speakerId, label?, candidateId?` | 更新标签到 `transcripts.speakers`；`candidateId` 选头像时写 `files(kind=avatar)`（null 移除） |
 | `update_summary` | `summary` | 写 `videos.summary` |
-| `inspect_faces` | `startMs, endMs`（≤3s） | 经 SSE 请扩展截帧+MediaPipe 检测，返回候选 `candidateId` + **带编号全图**；规则照搬（仅本次有效、只能用已展示候选、同候选不给两人） |
+| `inspect_faces` | `startMs, endMs`（≤20s） | 经 SSE 请扩展在区间内**每 1s 采样**帧、MediaPipe 检测人脸，从有脸帧挑最多 **3 张**画框标注（全局连续编号 c1、c2…）；返回候选 `candidateId` + 带框图；规则照搬（仅本次有效、只能用已展示候选、同候选不给两人） |
 | `web_search` | `query` | Tavily（复用现有工具） |
 | ~~`view_frames`~~ | — | 一期不做（回答内嵌图用的） |
 
@@ -201,9 +201,9 @@ sequenceDiagram
 - 侧栏：上传音频（Blob→`POST /videos/:id/audio`）+ 订阅 `/chat` SSE + 渲染转写/总结。
 
 **第二层（头像，二期，简化）**
-- 页面注入加 `framesAt`（seek `<video>` + canvas 截 1~3 帧）。
-- `face-capture`：MediaPipe `FaceDetector` 只做"检测方框"；**裁头像用 `cropFaceImage`（canvas 128×128）**，随帧 `faces[].avatar`(base64) 回传。
-- **砍掉** `face-evidence.js`（轨迹对比图/像素相似度）——`inspect_faces` 只返回"带编号全图"。
+- 页面注入加 `captureFrames`（区间内每 1s seek `<video>` + canvas 截帧）。
+- `face-capture`：MediaPipe `FaceDetector` 只做"检测方框"；**裁头像用 canvas 128×128**，随帧 `faces[].avatar`(base64) 回传；整图用 canvas 画框 + 编号。
+- **砍掉** `face-evidence.js`（轨迹对比图/像素相似度）——`inspect_faces` 只返回最多 3 张"带编号带框图"。
 
 **相对参考可砍**：`face-evidence.js`、`view_frames`/`[[frame]]`、多帧连续采样、事件回放、任务磁盘持久化、session trace。
 
