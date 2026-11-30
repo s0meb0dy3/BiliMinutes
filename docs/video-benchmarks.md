@@ -40,3 +40,11 @@
 20. [【TED】如何用有限的词汇说出最流利的英语？](https://www.bilibili.com/video/BV11J411m7oX/)
 
 易错视频：<https://www.bilibili.com/video/BV1HaRjYtE1q/>
+https://www.bilibili.com/video/BV1sMhn6jEiv/?spm_id_from=333.337.search-card.all.click&vd_source=8b386913e2e728c85f158f20f23ec668
+
+
+https://www.bilibili.com/video/BV173yHznE4o/?spm_id_from=333.337.search-card.all.click&vd_source=8b386913e2e728c85f158f20f23ec668
+
+https://www.bilibili.com/video/BV1RHz4B8EEw/?spm_id_from=333.788.recommend_more_video.-1&trackid=web_related_0.router-related-2589621-z4htq.1796023137708.31&vd_source=8b386913e2e728c85f158f20f23ec668
+
+方文山对话段永平：https://www.bilibili.com/video/BV1X5krBGEsa/?spm_id_from=333.337.search-card.all.click&vd_source=8b386913e2e728c85f158f20f23ec668
