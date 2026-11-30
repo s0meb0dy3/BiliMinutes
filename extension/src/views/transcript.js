@@ -42,7 +42,7 @@ async function resolveAvatars(videoId, ids, avatarsBySpeaker) {
   return map;
 }
 
-export function createTranscriptView({ bodyEl, onSeek }) {
+export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
   let state = null;         // { videoId, cues, speakers, indexById, cuesById }
   let avatarUrls = {};
   let objectUrls = [];
@@ -62,6 +62,7 @@ export function createTranscriptView({ bodyEl, onSeek }) {
 
   function empty(text) {
     bodyEl.replaceChildren();
+    if (actionsEl) actionsEl.replaceChildren();
     const div = document.createElement("div");
     div.className = "right-empty";
     div.textContent = text;
@@ -140,15 +141,14 @@ export function createTranscriptView({ bodyEl, onSeek }) {
 
   function render() {
     bodyEl.replaceChildren();
+    if (actionsEl) actionsEl.replaceChildren();
     if (!state) return;
     cueNodes = new Map();
     paragraphNodes = new Map();
     activeCue = null;
     activeParagraph = null;
 
-    // 顶部工具栏：跟随播放 + 翻译
-    const bar = document.createElement("div");
-    bar.className = "transcript-bar";
+    // 工具栏按钮（跟随播放 + 翻译）放到 tab 行右侧
     const followBtn = document.createElement("button");
     followBtn.type = "button";
     followBtn.className = "tb-btn" + (follow ? " active" : "");
@@ -171,7 +171,7 @@ export function createTranscriptView({ bodyEl, onSeek }) {
         void doTranslate(trBtn);
       }
     };
-    bar.append(followBtn, trBtn);
+    if (actionsEl) actionsEl.append(followBtn, trBtn);
 
     scrollEl = document.createElement("div");
     scrollEl.className = "reader transcript";
@@ -188,7 +188,7 @@ export function createTranscriptView({ bodyEl, onSeek }) {
     const paragraphs = paragraphize(state.cues);
     for (const p of paragraphs) scrollEl.append(renderParagraph(p));
 
-    bodyEl.append(bar, scrollEl);
+    bodyEl.append(scrollEl);
   }
 
   async function doTranslate(btn) {

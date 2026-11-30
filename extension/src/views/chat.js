@@ -152,7 +152,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
     if (!conv) {
       try {
         conv = await onCreateConversation(makeTitle(text));
-        titleEl.textContent = conv.title || "新对话";
+        if (titleEl) titleEl.textContent = conv.title || "新对话";
         await ensureCueMap(conv);
       } catch (err) {
         addBubble(container, "error", "创建会话失败：" + err.message);
@@ -317,7 +317,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
   async function open(conversation) {
     close();
     conv = conversation;
-    titleEl.textContent = conversation.title || "未命名对话";
+    if (titleEl) titleEl.textContent = conversation.title || "未命名对话";
     await ensureCueMap(conversation);
     const { messages } = build();
     loadHistory(messages, conversation.id);
@@ -326,7 +326,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
   function openDraft() {
     close();
     conv = null;
-    titleEl.textContent = "新对话";
+    if (titleEl) titleEl.textContent = "新对话";
     build();
   }
 

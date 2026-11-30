@@ -12,9 +12,8 @@ const authEl = document.querySelector("#auth");
 const appEl = document.querySelector("#app");
 const meAvatar = document.querySelector("#me-avatar");
 const meEmail = document.querySelector("#me-email");
-const rightTitle = document.querySelector("#right-title");
-const rightVideo = document.querySelector("#right-video");
 const rightTabs = document.querySelector("#right-tabs");
+const tabActions = document.querySelector("#tab-actions");
 const rightBody = document.querySelector("#right-body");
 const logoutBtn = document.querySelector("#logout");
 const tabChat = document.querySelector("#tab-chat");
@@ -55,7 +54,6 @@ async function captureFacesFor({ requestId, videoId, videoKey, startMs, endMs })
 }
 
 const chatView = createChatView({
-  titleEl: rightTitle,
   bodyEl: rightBody,
   onSeek: seekTo,
   onCaptureFaces: captureFacesFor,
@@ -105,7 +103,7 @@ const chatView = createChatView({
 });
 
 // 转写页视图（独立管理右栏内容）
-const transcriptView = createTranscriptView({ bodyEl: rightBody, onSeek: seekTo });
+const transcriptView = createTranscriptView({ bodyEl: rightBody, actionsEl: tabActions, onSeek: seekTo });
 
 convView = setupConversations({
   onSelect: (conv) => {
@@ -144,7 +142,6 @@ function applyTabs() {
 }
 
 async function renderSummary() {
-  rightTitle.textContent = "总结";
   if (!current?.videoId) return showEmpty("这个会话没有关联视频");
   try {
     const { video } = await apiJson(`/videos/${current.videoId}`);
@@ -156,13 +153,17 @@ async function renderSummary() {
 }
 
 async function renderTranscript() {
-  rightTitle.textContent = "转写";
   await transcriptView.load(current);
+}
+
+function clearTabActions() {
+  tabActions.replaceChildren();
 }
 
 function showView(next) {
   view = next;
   applyTabs();
+  clearTabActions();
   if (!current) {
     rightTabs.hidden = true;
     if (next === "chat") {
@@ -170,7 +171,6 @@ function showView(next) {
       return updateHint();
     }
     chatView.close();
-    rightTitle.textContent = "选择一个会话";
     return showEmpty("从左侧选择或新建一个会话");
   }
   rightTabs.hidden = false;
@@ -180,25 +180,12 @@ function showView(next) {
   renderTranscript();
 }
 
-// 右栏标题旁的“本会话视频”小徽章（不一致时让位给下方琥珀胶囊，避免重复）
-function renderHeaderBadge() {
-  if (!rightVideo) return;
-  const mismatch = current && current.videoId && pageVideo && current.videoKey && pageVideo.key !== current.videoKey;
-  if (current && current.videoId && !mismatch) {
-    const t = current.videoTitle || current.title || "视频";
-    rightVideo.textContent = "🎬 " + t;
-    rightVideo.title = "本会话视频：" + t;
-    rightVideo.hidden = false;
-  } else {
-    rightVideo.hidden = true;
-  }
-}
-
 // 新建对话（草稿，首条消息按当前页面绑定）
 function startNewChat() {
   current = null;
   view = "chat";
   applyTabs();
+  clearTabActions();
   rightTabs.hidden = true;
   chatView.openDraft();
   updateHint();
@@ -206,7 +193,6 @@ function startNewChat() {
 
 // 输入框上方胶囊：草稿=蓝（将对当前视频对话 + 分析按钮）；页面≠会话=琥珀（提示 + 开新对话）；其余隐藏
 function updateHint() {
-  renderHeaderBadge();
   if (!current && pageVideo) {
     chatView.setHint({
       variant: "info",
