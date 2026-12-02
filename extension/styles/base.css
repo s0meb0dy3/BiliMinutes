@@ -4,21 +4,48 @@
 
 html, body { height: 100%; }
 
+/* 细滚动条 + 紫色文本选中，避免系统默认控件的粗糙感 */
+* { scrollbar-width: thin; scrollbar-color: #d9cfe8 transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: #ddd4e9; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #cbbfe0; }
+::-webkit-scrollbar-track { background: transparent; }
+::selection { background: var(--accent-tint); color: var(--ink); }
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: var(--fs-body);
   line-height: 1.5;
   overflow: hidden; /* 整个面板不整体滚动，滚动发生在各自内部 */
 }
 
+/* 键盘操作时给按钮和折叠项一个统一的紫色焦点圈 */
+button:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* 品牌 */
-.brand { display: flex; align-items: center; gap: 10px; }
-.brand-mark { display: inline-flex; color: var(--accent); }
-.brand-name { font-weight: 700; font-size: var(--fs-title); letter-spacing: -0.02em; }
-.brand-sm .brand-name { font-size: var(--fs-body); font-weight: 700; }
+.brand { display: flex; align-items: center; gap: 9px; }
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #fff;
+  background: linear-gradient(135deg, #9466fa, #6941df);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 3px 8px rgba(101, 53, 211, 0.18);
+}
+.brand-mark svg { width: 17px; height: 17px; }
+.brand-name { font-weight: 700; font-size: 22px; letter-spacing: -0.04em; }
+.brand-sm .brand-mark { width: 21px; height: 21px; border-radius: 7px; }
+.brand-sm .brand-mark svg { width: 14px; height: 14px; }
+.brand-sm .brand-name { font-size: var(--fs-body); font-weight: 700; letter-spacing: -0.02em; }
 
 /* 文本按钮 */
 .link-btn {
@@ -31,7 +58,7 @@ body {
   cursor: pointer;
   transition: color 0.16s ease-out;
 }
-.link-btn:hover { color: var(--ink); }
+.link-btn:hover { color: var(--accent); }
 
 .muted { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 

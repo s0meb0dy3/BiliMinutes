@@ -1,13 +1,19 @@
-/* 主题令牌（换配色只改这里） */
+/* 主题令牌：与落地页 Bili Minutes 保持同一设计家族 */
 :root {
-  --bg: #f5f7fa;
+  --bg: #fcfbfe;
   --surface: #ffffff;
-  --ink: #14171c;
-  --muted: #68707c;
-  --line: #e4e7ec;
-  --accent: #2f4bff;
+  --ink: #221d32;
+  --muted: #635f70;
+  --line: #e4e0eb;
+  --accent: #7249df;
+  --accent-hover: #6234d2;
   --accent-ink: #ffffff;
-  --danger: #d92d20;
+  --accent-soft: #f2ecfd;
+  --accent-tint: #e6dcfb;
+  --accent-ring: rgba(114, 73, 223, 0.16);
+  --danger: #c2413b;
+  --shadow-soft: 0 4px 12px rgba(101, 53, 211, 0.18);
+  --shadow-card: 0 12px 36px rgba(59, 37, 84, 0.06);
 
   --fs-sm: 13px;
   --fs-body: 14px;

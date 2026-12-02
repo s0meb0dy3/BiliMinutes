@@ -50,3 +50,5 @@ https://www.bilibili.com/video/BV1RHz4B8EEw/?spm_id_from=333.788.recommend_more_
 方文山对话段永平：https://www.bilibili.com/video/BV1X5krBGEsa/?spm_id_from=333.337.search-card.all.click&vd_source=8b386913e2e728c85f158f20f23ec668
 
 采访AI从业者：https://www.bilibili.com/video/BV1zJ1szvEm7/?trackid=web_pegasus_0.router-web-pegasus-2479516-sm4rx.1796026439556.790&spm_id_from=333.1007.tianma.1-1-1.click&vd_source=8b386913e2e728c85f158f20f23ec668
+
+雷军分享：https://www.bilibili.com/video/BV1nV4y1M7W2/?spm_id_from=333.337.search-card.all.click&vd_source=8b386913e2e728c85f158f20f23ec668

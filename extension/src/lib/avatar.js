@@ -2,7 +2,7 @@
 const AVATAR_SIZE = 128;
 
 export function initialAvatar(label, seed = label) {
-  const colors = ["#5b7cfa", "#7a6ff0", "#e0699a", "#e08b4f", "#4fa97b", "#4f9fd0", "#b06fd0"];
+  const colors = ["#7249df", "#8b5cf6", "#9466fa", "#7c3aed", "#9d5bd2", "#6d4aff", "#b06fd0"];
   let hash = 0;
   for (const char of String(seed ?? "")) hash = (hash * 31 + char.codePointAt(0)) % 997;
   const numeric = Number(seed);

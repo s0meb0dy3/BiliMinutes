@@ -130,8 +130,23 @@ function showEmpty(text) {
 function showText(text) {
   rightBody.replaceChildren();
   const div = document.createElement("div");
-  div.className = "reader";
-  div.textContent = text;
+  div.className = "reader summary";
+
+  // 总结页的轻量标题层：品牌小字 + 内容标题
+  const head = document.createElement("header");
+  head.className = "reader-head";
+  const eyebrow = document.createElement("span");
+  eyebrow.className = "reader-eyebrow";
+  eyebrow.textContent = "Bili Minutes";
+  const title = document.createElement("h2");
+  title.className = "reader-title";
+  title.textContent = "视频总结";
+  head.append(eyebrow, title);
+
+  const body = document.createElement("p");
+  body.className = "reader-text";
+  body.textContent = text;
+  div.append(head, body);
   rightBody.append(div);
 }
 
