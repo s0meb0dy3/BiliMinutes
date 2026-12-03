@@ -5,7 +5,7 @@ import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { tools as defaultTools } from "./tools.ts";
 
 const DEFAULT_SYSTEM_PROMPT =
-  "你是一个简洁的中文助手。需要查天气时调用 get_weather，需要最新信息或不确定时调用 web_search 联网搜索。";
+  "你是一个简洁的中文助手。需要最新信息或不确定时调用 web_search 联网搜索。";
 
 export interface CreateAgentOptions {
   systemPrompt?: string;

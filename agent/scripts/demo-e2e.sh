@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 端到端演示：建视频 → 上传音频 → 建会话 → /chat 流式问答（Agent 自动 transcribe + update_summary）
+# 端到端演示：分析发布共享摘要，再验证私人对话不会改写它。
 # 用法：bash agent/scripts/demo-e2e.sh [音频文件] [base-url]
 #   默认音频 /tmp/bv_audio.m4s，默认 base http://127.0.0.1:3100
 # 前提：docker compose up -d 已起库；后端 npm run dev 已跑；.env 里有 DEEPSEEK_API_KEY 和 BAILIAN_API_KEY。
@@ -31,12 +31,21 @@ else
   echo "== 2. 该视频已有逐字稿，跳过上传 =="
 fi
 
-echo "== 3. 新建会话（关联该视频）=="
+echo "== 3. 生成或复用共享分析（命令行没有播放器，不提供头像）=="
+curl -fsSN -X POST "$BASE/videos/$VID/analyze" -H "$AUTH" | while IFS= read -r line; do
+  case "$line" in
+    *'"capture_faces"'*) rid=$(printf '%s' "${line#data: }" | jget 'd["requestId"]'); curl -fsS -X POST "$BASE/videos/$VID/faces" -H "$AUTH" -H 'Content-Type: application/json' -d "{\"requestId\":\"$rid\",\"error\":\"没有播放器\"}" >/dev/null ;;
+    *'"type":"error"'*) echo "$line" >&2; exit 1 ;;
+  esac
+done
+summary() { curl -fsS "$BASE/videos/$VID" -H "$AUTH" | jget 'd["video"]["summary"] or ""'; }
+BEFORE=$(summary); test -n "$BEFORE"
+echo "== 新建私人会话 =="
 CONV=$(curl -sS -X POST "$BASE/conversations" -H "$AUTH" -H 'Content-Type: application/json' \
   -d "{\"videoId\":\"$VID\",\"title\":\"演示会话\"}" | jget 'd["conversation"]["id"]')
 echo "   conversationId=$CONV"
 
-echo "== 4. /chat 流式问答（首次会真跑百炼转写，约几十秒）=="
+echo "== 4. /chat 私人问答 =="
 curl -sN --max-time 240 -X POST "$BASE/chat" -H "$AUTH" -H 'Content-Type: application/json' \
   -d "{\"conversationId\":\"$CONV\",\"text\":\"请总结这个视频讲了什么，并保存摘要。\"}" \
   | python3 -u -c '
@@ -50,10 +59,12 @@ for line in sys.stdin:
     if t == "text": print(d.get("text", ""), end="", flush=True)
     elif t == "tool": print("\n[调用工具] " + str(d.get("toolName")), flush=True)
     elif t == "tool_end": print("\n[工具结束] " + str(d.get("toolName")) + " -> " + str(d.get("result")), flush=True)
-    elif t == "done": print("\n[done]", flush=True)
-    elif t == "error": print("\n[error] " + str(d.get("message")), flush=True)
+    elif t == "done": print("\n[done]", flush=True); break
+    elif t == "error": sys.exit(d.get("message"))
+else: sys.exit("聊天未完成")
 '
 
 echo "== 5. 最终状态 =="
+test "$BEFORE" = "$(summary)" || { echo "私人聊天改写了共享摘要"; exit 1; }
 curl -sS "$BASE/videos/$VID" -H "$AUTH" | python3 -c 'import sys,json;v=json.load(sys.stdin)["video"];print("status=",v["status"]);print("summary=",v["summary"])'
 echo "videoId=${VID}（可在前端用它拉逐字稿：GET /videos/${VID}/transcript）"

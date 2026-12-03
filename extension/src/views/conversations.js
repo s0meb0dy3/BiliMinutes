@@ -66,8 +66,8 @@ export function setupConversations({ onSelect, onNew }) {
   }
 
   // 新建会话（标题由首条消息给出），创建后刷新列表并高亮
-  async function create(title) {
-    const data = await apiJson("/conversations", { method: "POST", body: { title } });
+  async function create(title, videoId) {
+    const data = await apiJson("/conversations", { method: "POST", body: { title, videoId } });
     await fetchList();
     setActive(data.conversation.id);
     return data.conversation;

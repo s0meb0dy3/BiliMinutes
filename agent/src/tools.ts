@@ -1,39 +1,12 @@
-// 工具定义：所有 Agent 工具都集中在这里。
-// - 通用工具（静态）：get_weather / web_search，供纯聊天使用
-// - 视频工具（工厂）：createVideoTools(videoId)，按会话绑定视频，含 transcribe / update_summary / update_speaker / inspect_faces
+// 私人问答只读视频；后台分析可以填写待发布的草稿。
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { mkdir, writeFile, unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "./db/index.ts";
-import { videos, transcripts, files } from "./db/schema.ts";
-import { config } from "./config.ts";
+import { videos } from "./db/schema.ts";
 import { transcribeVideo, type Cue } from "./transcribe.ts";
 import type { InspectFacesResult } from "./face-broker.ts";
 
 // ============ 通用工具 ============
-
-// 一个模拟的天气工具：不联网，直接返回假数据。
-export const getWeatherTool: AgentTool = {
-  name: "get_weather",
-  label: "查天气",
-  description: "查询某个城市今天的天气（模拟数据，不联网）。",
-  parameters: {
-    type: "object",
-    properties: {
-      city: { type: "string", description: "城市名，例如 北京" },
-    },
-    required: ["city"],
-    additionalProperties: false,
-  },
-  execute: async (_toolCallId, params) => {
-    const { city } = params as { city: string };
-    return {
-      content: [{ type: "text", text: `${city}今天晴，25°C（模拟数据）。` }],
-      details: { city, weather: "晴", temperature: 25, mock: true },
-    };
-  },
-};
 
 // 联网搜索工具：调用 Tavily 的 /search 接口（官方文档：https://docs.tavily.com）。
 export const webSearchTool: AgentTool = {
@@ -77,7 +50,7 @@ export const webSearchTool: AgentTool = {
 };
 
 // 纯聊天默认工具集
-export const tools: AgentTool[] = [getWeatherTool, webSearchTool];
+export const tools: AgentTool[] = [webSearchTool];
 
 // ============ 视频工具 ============
 
@@ -91,25 +64,21 @@ function fmtTime(ms: number): string {
 }
 
 // 把逐字稿格式化成模型易读、可引用的文本（保留句子 id / 时间 / 说话人）
-function formatTranscript(cues: Cue[]): string {
+export function formatTranscript(cues: Cue[]): string {
   const lines = cues.map((c) => `[${c.id}] ${fmtTime(c.startMs)}-${fmtTime(c.endMs)} speakerId=${c.speakerId}: ${c.text}`);
   return `共 ${cues.length} 句。\n${lines.join("\n")}`;
 }
 
-// 视频会话的工具集：绑定某个 videoId。
-// hooks.ensureAudio：缺音频时触发（改由扩展上传）。
-// hooks.inspectFaces：请扩展在区间内截帧+检测人脸，返回候选帧（含头像）。
-export interface VideoToolHooks {
-  ensureAudio?: () => Promise<void>;
-  inspectFaces?: (range: { startMs: number; endMs: number }) => Promise<InspectFacesResult>;
+type CaptureFaces = (range: { startMs: number; endMs: number }) => Promise<InspectFacesResult>;
+
+export interface AnalysisDraft {
+  summary: string;
+  speakerIds: string[];
+  labels: Record<string, string>;
+  avatars: Map<string, string | null>;
 }
 
-export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): AgentTool[] {
-  // 本回合的候选头像内存：candidateId → 裁剪好的 jpeg(base64)。请求结束即丢。
-  const candidateAvatars = new Map<string, string>();
-  const shownCandidates = new Set<string>();      // 已展示给模型的候选（只允许选这些）
-  const speakerFaces = new Map<string, string>(); // speakerId → candidateId（同一候选不给两人）
-
+export function createChatTools(videoId: string, ensureAudio: () => Promise<void>): AgentTool[] {
   const transcribe: AgentTool = {
     name: "transcribe",
     label: "获取逐字稿",
@@ -118,7 +87,7 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     parameters: { type: "object", properties: {}, additionalProperties: false },
     execute: async () => {
       // 没有逐字稿也没音频时，这里会让扩展上传音频（服务端已实现等待/唤醒）
-      await hooks.ensureAudio?.();
+      await ensureAudio();
       const r = await transcribeVideo(videoId);
       return {
         content: [{ type: "text", text: formatTranscript(r.cues) }],
@@ -127,6 +96,12 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     },
   };
 
+  return [transcribe, videoInfoTool(videoId)];
+}
+
+export function createAnalysisTools(videoId: string, draft: AnalysisDraft, captureFaces: CaptureFaces): AgentTool[] {
+  const candidateAvatars = new Map<string, string>(); // 只登记已展示的候选
+  const speakerFaces = new Map<string, string>(); // 同一个候选不能分给两人
   const updateSummary: AgentTool = {
     name: "update_summary",
     label: "更新摘要",
@@ -140,7 +115,7 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     execute: async (_toolCallId, params) => {
       const summary = String((params as any).summary ?? "").trim();
       if (!summary) throw new Error("summary 不能为空");
-      await db.update(videos).set({ summary }).where(eq(videos.id, videoId));
+      draft.summary = summary;
       return { content: [{ type: "text", text: "已保存摘要" }], details: { saved: true } };
     },
   };
@@ -163,46 +138,25 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     },
     execute: async (_toolCallId, params) => {
       const { speakerId, label, candidateId } = params as { speakerId: string; label?: string; candidateId?: string | null };
-      const [t] = await db.select().from(transcripts).where(eq(transcripts.videoId, videoId)).limit(1);
-      if (!t) throw new Error("还没有逐字稿，请先调用 transcribe");
-      const cues = (t.cues ?? []) as Cue[];
-      const validSpeakerIds = new Set(cues.map((c) => c.speakerId));
-      if (!validSpeakerIds.has(speakerId)) throw new Error(`无效的说话人编号：${speakerId}`);
+      if (!draft.speakerIds.includes(speakerId)) throw new Error(`无效的说话人编号：${speakerId}`);
       if (label === undefined && candidateId === undefined) throw new Error("需要提供 label 或 candidateId");
 
-      // 1) 标签：原子合并到 transcripts.speakers（用 jsonb || 避免并发/同轮多次调用互相覆盖）
+      // 标签和候选头像只进入本次草稿，分析完成前不对用户可见。
       if (label !== undefined) {
         const next = String(label).trim();
         if (!next) throw new Error("label 不能为空");
-        await db.update(transcripts)
-          .set({ speakers: sql`coalesce(${transcripts.speakers}, '{}'::jsonb) || jsonb_build_object(${speakerId}::text, ${next}::text)` })
-          .where(eq(transcripts.id, t.id));
+        draft.labels[speakerId] = next;
       }
 
-      // 2) 头像：null 移除；否则把本回合内存里的候选头像写盘并登记 files
       if (candidateId !== undefined) {
         if (candidateId === null) {
-          const rows = await db.select().from(files).where(eq(files.videoId, videoId));
-          for (const f of rows) {
-            if (f.kind !== "avatar" || f.label !== speakerId) continue;
-            await unlink(join(config.dataDir, f.path)).catch(() => {});
-            await db.delete(files).where(eq(files.id, f.id));
-          }
+          draft.avatars.set(speakerId, null);
           speakerFaces.delete(speakerId);
         } else {
-          if (!shownCandidates.has(candidateId)) throw new Error("只能引用已展示的 candidateId");
           for (const [sid, cid] of speakerFaces) if (sid !== speakerId && cid === candidateId) throw new Error("同一个头像候选不能分给两位说话人");
           const avatar = candidateAvatars.get(candidateId);
-          if (!avatar) throw new Error("候选头像已失效，请重新 inspect_faces");
-          const relPath = join(videoId, `avatar-${speakerId}.jpg`);
-          const absPath = join(config.dataDir, relPath);
-          await mkdir(join(config.dataDir, videoId), { recursive: true });
-          const buf = Buffer.from(avatar, "base64");
-          await writeFile(absPath, buf);
-          // 同说话人旧头像先删
-          const rows = await db.select().from(files).where(eq(files.videoId, videoId));
-          for (const f of rows) if (f.kind === "avatar" && f.label === speakerId) await db.delete(files).where(eq(files.id, f.id));
-          await db.insert(files).values({ videoId, kind: "avatar", label: speakerId, path: relPath, size: buf.length });
+          if (!avatar) throw new Error("只能引用已展示的 candidateId");
+          draft.avatars.set(speakerId, avatar);
           speakerFaces.set(speakerId, candidateId);
         }
       }
@@ -230,8 +184,7 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     execute: async (_toolCallId, params) => {
       const { startMs, endMs } = params as { startMs: number; endMs: number };
       if (!(endMs > startMs) || endMs - startMs > 20_000) throw new Error("采帧区间必须为正且不超过 20 秒");
-      if (!hooks.inspectFaces) throw new Error("当前环境不支持采帧");
-      const r = await hooks.inspectFaces({ startMs, endMs });
+      const r = await captureFaces({ startMs, endMs });
       const frames = (r?.frames ?? []).filter((f) => f.image && f.faces?.length);
       if (r?.status !== "ok" || !frames.length) {
         return { content: [{ type: "text", text: `未取到可用画面（${r?.reason ?? "no_faces"}）` }], details: { status: "unavailable" } };
@@ -241,7 +194,6 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
       frames.forEach((f, i) => {
         for (const face of f.faces) {
           candidateAvatars.set(face.candidateId, face.avatar);
-          shownCandidates.add(face.candidateId);
           lines.push(`${face.candidateId}：第 ${i + 1} 张图（${fmtTime(f.timeMs)}）`);
         }
         content.push({ type: "image", data: f.image, mimeType: "image/jpeg" });
@@ -251,8 +203,12 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     },
   };
 
-  // 视频背景信息：标题 / UP主 / 视频简介等，供模型按需获取（不挤进静态 system prompt）
-  const getVideoInfo: AgentTool = {
+  return [videoInfoTool(videoId), updateSummary, updateSpeaker, inspectFaces];
+}
+
+// 两个 Agent 都能读取同一份视频背景信息。
+export function videoInfoTool(videoId: string): AgentTool {
+  return {
     name: "get_video_info",
     label: "视频信息",
     description: "获取当前视频的背景信息：标题、UP 主（名称/简介/认证）、视频简介、时长、分P标题等。需要这些背景时调用。",
@@ -286,5 +242,4 @@ export function createVideoTools(videoId: string, hooks: VideoToolHooks = {}): A
     },
   };
 
-  return [transcribe, getVideoInfo, updateSummary, updateSpeaker, inspectFaces];
 }

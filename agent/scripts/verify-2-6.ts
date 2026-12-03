@@ -2,17 +2,19 @@
 import { eq } from "drizzle-orm";
 import { db } from "../src/db/index.ts";
 import { videos, transcripts, files } from "../src/db/schema.ts";
-import { createVideoTools } from "../src/tools.ts";
+import { createAnalysisTools } from "../src/tools.ts";
+import { publishAnalysis } from "../src/analysis.ts";
+import assert from "node:assert/strict";
 import { waitForFaces, resolveFaces } from "../src/face-broker.ts";
 
 // 1) face-broker：正常回传 / 超时
 const ok = await waitForFaces("rid-1", () => {
   setTimeout(() => resolveFaces("rid-1", { status: "ok", frames: [{ timeMs: 1000, image: "eA==", faces: [] }] }), 10);
 }, 2000);
-console.log("broker ok:", ok.status);
+assert.equal(ok.status, "ok");
 
 const to = await waitForFaces("rid-2", () => {}, 50);
-console.log("broker timeout:", to.status, to.reason);
+assert.equal(to.reason, "timeout");
 
 // 2) 造一个视频 + 逐字稿
 const key = `TEST:2-6:${Date.now()}`;
@@ -31,20 +33,16 @@ const hooks = {
     frames: [{ timeMs: startMs, image: "ZmFrZQ==", faces: [{ candidateId: "c1", box: [0.1, 0.1, 0.2, 0.2], score: 0.9, avatar: avatarB64 }] }],
   }),
 };
-const tools = createVideoTools(v.id, hooks as any);
+const draft = { summary: "测试摘要", labels: {}, speakerIds: ["0", "1"], avatars: new Map() };
+const tools = createAnalysisTools(v.id, draft, hooks.inspectFaces);
 const byName = (n: string) => tools.find((t) => t.name === n)!;
 
 // 3) 标签
 console.log("label:", (await byName("update_speaker").execute("t1", { speakerId: "0", label: "主持人" } as any)).content[0].text);
 const [t1] = await db.select().from(transcripts).where(eq(transcripts.videoId, v.id));
-console.log("speakers:", t1.speakers);
+assert.equal(t1.speakers, null);
 
-try {
-  await byName("update_speaker").execute("t2", { speakerId: "9", label: "x" } as any);
-  console.log("invalid speaker: 没抛错(错)");
-} catch (e: any) {
-  console.log("invalid speaker reject:", e.message);
-}
+await assert.rejects(byName("update_speaker").execute("t2", { speakerId: "9", label: "x" }), /无效的说话人/);
 
 // 4) inspect_faces 返回 文本 + 图片
 const ins = await byName("inspect_faces").execute("t3", { startMs: 0, endMs: 3000 } as any);
@@ -53,32 +51,20 @@ console.log("inspect text:", ins.content[0].text.replace(/\n/g, " | "));
 
 // 5) 选头像 → 写盘 + files
 console.log("avatar:", (await byName("update_speaker").execute("t4", { speakerId: "1", candidateId: "c1" } as any)).content[0].text);
+assert.equal((await db.select().from(files).where(eq(files.videoId, v.id))).length, 0);
+await publishAnalysis(v.id, draft);
 const fsRows = await db.select().from(files).where(eq(files.videoId, v.id));
+assert.equal(fsRows.length, 1);
 console.log("files:", fsRows.map((f) => ({ kind: f.kind, label: f.label, size: f.size })));
 
-try {
-  await byName("update_speaker").execute("t5", { speakerId: "0", candidateId: "c9" } as any);
-  console.log("unshown: 没抛错(错)");
-} catch (e: any) {
-  console.log("unshown reject:", e.message);
-}
-try {
-  await byName("update_speaker").execute("t6", { speakerId: "0", candidateId: "c1" } as any);
-  console.log("dup: 没抛错(错)");
-} catch (e: any) {
-  console.log("dup reject:", e.message);
-}
-try {
-  await byName("inspect_faces").execute("t7", { startMs: 0, endMs: 30000 } as any);
-  console.log("range: 没抛错(错)");
-} catch (e: any) {
-  console.log("range reject:", e.message);
-}
+await assert.rejects(byName("update_speaker").execute("t5", { speakerId: "0", candidateId: "c9" }), /已展示/);
+await assert.rejects(byName("update_speaker").execute("t6", { speakerId: "0", candidateId: "c1" }), /不能分给两位/);
+await assert.rejects(byName("inspect_faces").execute("t7", { startMs: 0, endMs: 30000 }), /区间/);
 
 // 6) 移除头像
 await byName("update_speaker").execute("t8", { speakerId: "1", candidateId: null } as any);
 const after = await db.select().from(files).where(eq(files.videoId, v.id));
-console.log("files after remove:", after.length);
+assert.equal(after.length, 1); // 未提交的新草稿不改变已发布头像。
 
 // 清理
 await db.delete(files).where(eq(files.videoId, v.id));

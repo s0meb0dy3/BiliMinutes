@@ -14,6 +14,7 @@ import { config } from "../config.ts";
 import { resolveAudio, rejectAudio } from "../audio-broker.ts";
 import { resolveFaces } from "../face-broker.ts";
 import { translateTranscript } from "../translate.ts";
+import { analyzeVideo, analysisStatus } from "../analysis.ts";
 
 const createBody = z.object({
   sourceUrl: z.string().optional(),
@@ -61,7 +62,11 @@ export async function videosRoutes(app: FastifyInstance) {
       context: (context ?? {}) as any,
       title: typeof context?.title === "string" ? context.title : null,
       status: "awaiting_audio",
-    }).returning();
+    }).onConflictDoNothing({ target: videos.sourceKey }).returning();
+    if (!created) {
+      const [shared] = await db.select().from(videos).where(eq(videos.sourceKey, sourceKey));
+      return reply.send({ video: pickVideo(shared) });
+    }
     return reply.code(202).send({ video: pickVideo(created) });
   });
 
@@ -104,14 +109,34 @@ export async function videosRoutes(app: FastifyInstance) {
     return reply.send({ ok: true });
   });
 
-  // 视频详情（附是否已有逐字稿）
+  // 分析流只对扩展发媒体请求，不转发 Agent 的对话或工具轨迹。
+  app.post("/videos/:id/analyze", { preHandler: requireAuth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (req.body != null) return reply.code(400).send({ error: { message: "分析只接受视频标识" } });
+    if (!z.string().uuid().safeParse(id).success) return reply.code(404).send();
+    const [video] = await db.select().from(videos).where(eq(videos.id, id));
+    if (!video) return reply.code(404).send();
+    reply.hijack();
+    reply.raw.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+    reply.raw.flushHeaders();
+    const send = (event: unknown) => { if (!reply.raw.destroyed) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`); };
+    try {
+      await analyzeVideo(id, video.sourceKey, send);
+      send({ type: "done" });
+    } catch (err) {
+      req.log.error(err, "视频分析失败");
+      send({ type: "error", message: "视频分析失败，请重试" });
+    } finally { reply.raw.end(); }
+  });
+
+  // 逐字稿可用和分析完成是两个不同的时点。
   app.get("/videos/:id", { preHandler: requireAuth }, async (req, reply) => {
     const { id } = req.params as { id: string };
     if (!z.string().uuid().safeParse(id).success) return reply.code(404).send({ error: { code: "not_found", message: "视频不存在" } });
     const [video] = await db.select().from(videos).where(eq(videos.id, id)).limit(1);
     if (!video) return reply.code(404).send({ error: { code: "not_found", message: "视频不存在" } });
     const [t] = await db.select({ id: transcripts.id }).from(transcripts).where(eq(transcripts.videoId, id)).limit(1);
-    return { video: { ...pickVideo(video), hasTranscript: Boolean(t) } };
+    return { video: { ...pickVideo(video), hasTranscript: Boolean(t), analysisStatus: analysisStatus(id, video.summary) } };
   });
 
   // 逐字稿（含说话人标签与头像文件映射）

@@ -16,6 +16,21 @@ export async function clearToken() {
 
 export class Unauthorized extends Error {}
 
+// 聊天和分析共用流格式，但各自消费不同的事件。
+export async function* readEvents(res) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const bytes of res.body) {
+    buffer += decoder.decode(bytes, { stream: true });
+    let end;
+    while ((end = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      if (frame.startsWith("data:")) yield JSON.parse(frame.slice(5));
+    }
+  }
+}
+
 // 返回原始 Response，调用方自己决定怎么读。
 export async function apiFetch(path, { method = "GET", body, signal } = {}) {
   const token = await getToken();

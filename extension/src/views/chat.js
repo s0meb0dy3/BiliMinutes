@@ -1,5 +1,5 @@
 // 右栏聊天：草稿/历史渲染 + 发送（SSE 流式：思考/正文/工具/要音频）。
-import { apiFetch, apiJson } from "../api.js";
+import { apiFetch, apiJson, readEvents } from "../api.js";
 import { renderMarkdown } from "../lib/markdown.js";
 
 function makeTitle(text) {
@@ -8,7 +8,7 @@ function makeTitle(text) {
   return t.length > 16 ? t.slice(0, 16) + "…" : t;
 }
 
-export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAudio, onSeek, onCaptureFaces }) {
+export function createChatView({ bodyEl, onCreateConversation, onNeedAudio, onSeek }) {
   let conv = null;
   let abort = null;
   let sending = false;
@@ -152,7 +152,6 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
     if (!conv) {
       try {
         conv = await onCreateConversation(makeTitle(text));
-        if (titleEl) titleEl.textContent = conv.title || "新对话";
         await ensureCueMap(conv);
       } catch (err) {
         addBubble(container, "error", "创建会话失败：" + err.message);
@@ -206,20 +205,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
         addBubble(container, "error", data?.error?.message ?? `发送失败（HTTP ${res.status}）`);
         return;
       }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let i;
-        while ((i = buffer.indexOf("\n\n")) !== -1) {
-          const frame = buffer.slice(0, i);
-          buffer = buffer.slice(i + 2);
-          const line = frame.split("\n").find((l) => l.startsWith("data:"));
-          if (!line) continue;
-          const msg = JSON.parse(line.slice(5).trim());
+      for await (const msg of readEvents(res)) {
           if (msg.type === "thinking") chunk("think", msg.text);
           else if (msg.type === "text") chunk("bot", msg.text);
           else if (msg.type === "tool") toolEls.set(msg.toolCallId, addTool(container, msg.toolName, "参数：" + JSON.stringify(msg.args ?? {})));
@@ -242,21 +228,7 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
                 note.textContent = "（获取音频失败：" + err.message + "）";
               }
             })();
-          } else if (msg.type === "capture_faces") {
-            // 服务端要采帧检测人脸，请求扩展在页面截帧并回传
-            const note = addBubble(container, "bot", "（正在画面里识别说话人…）");
-            container.scrollTop = container.scrollHeight;
-            void (async () => {
-              try {
-                await onCaptureFaces?.(msg);
-                note.textContent = "（画面已采集）";
-              } catch (err) {
-                note.className = "msg error";
-                note.textContent = "（采帧失败：" + err.message + "）";
-              }
-            })();
           } else if (msg.type === "error") addBubble(container, "error", msg.message);
-        }
       }
       // 本轮可能刚生成逐字稿：补上句子时间表，再把正文里的 [[cue:id]] 变成可点击
       if (conv?.videoId) {
@@ -308,17 +280,11 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
     return ui;
   }
 
-  function sendPrompt(text) {
-    if (!ui) return;
-    ui.input.value = text;
-    send(ui.messages, ui.input, ui.sendBtn);
-  }
-
   async function open(conversation) {
     close();
     conv = conversation;
-    if (titleEl) titleEl.textContent = conversation.title || "未命名对话";
     await ensureCueMap(conversation);
+    if (conv !== conversation) return;
     const { messages } = build();
     loadHistory(messages, conversation.id);
   }
@@ -326,7 +292,6 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
   function openDraft() {
     close();
     conv = null;
-    if (titleEl) titleEl.textContent = "新对话";
     build();
   }
 
@@ -338,5 +303,5 @@ export function createChatView({ titleEl, bodyEl, onCreateConversation, onNeedAu
     bodyEl.replaceChildren();
   }
 
-  return { open, openDraft, setHint, sendPrompt, close };
+  return { open, openDraft, setHint, close };
 }

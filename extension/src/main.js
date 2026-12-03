@@ -1,6 +1,6 @@
 // 入口：登录门卫 → 主界面。单一聊天入口：直接跟 Agent 说话；
 // 在视频页，第一条消息时才把「当前视频」绑定到会话，工具常驻、由 Agent 自己决定调用。
-import { getToken, clearToken, apiJson, apiUpload, Unauthorized } from "./api.js";
+import { getToken, clearToken, apiFetch, apiJson, apiUpload, readEvents, Unauthorized } from "./api.js";
 import { setupAuth } from "./views/auth.js";
 import { setupConversations } from "./views/conversations.js";
 import { createChatView } from "./views/chat.js";
@@ -20,32 +20,31 @@ const tabChat = document.querySelector("#tab-chat");
 const tabSummary = document.querySelector("#tab-summary");
 const tabTranscript = document.querySelector("#tab-transcript");
 
-let current = null; // 当前打开的会话（草稿时为 null）
+let conversation = null; // 只有首次发送消息后才有私人会话
+let readingVideo = null; // 阅读对象独立于会话，切换浏览器页面不改变它
 let view = "chat";
 let pageVideo = null; // 当前页面视频 { bvid,cid,title,key,url,... }
-let pageVideoKey = null;
 let currentTabId = null;
 
 let convView;
 
 // 点击句子/引用 → 跳到 B 站页面对应时间播放（先核对是不是同一个视频）
 async function seekTo(ms) {
-  if (!current?.videoId) return;
+  if (!readingVideo) return;
   try {
     const r = await getActiveVideoContext();
     if (!r) throw new Error("请先切到该视频页面");
-    if (current.videoKey && r.context.key !== current.videoKey) throw new Error("当前页面不是本会话的视频");
-    await seekVideo(r.tabId, current.videoKey || r.context.key, ms, true);
+    if (readingVideo.videoKey && r.context.key !== readingVideo.videoKey) throw new Error("当前页面不是正在阅读的视频");
+    await seekVideo(r.tabId, r.context.key, ms, true);
   } catch (err) {
     alert("跳转失败：" + err.message);
   }
 }
 
 // 服务端要采帧检测人脸 → 扩展在页面截帧、本地检测/裁头像后回传
-async function captureFacesFor({ requestId, videoId, videoKey, startMs, endMs }) {
+async function captureFacesFor({ requestId, videoId, videoKey, startMs, endMs }, tabId) {
   try {
-    if (!currentTabId) throw new Error("没有可用的标签页");
-    const frames = await captureFrames(currentTabId, videoKey, startMs, endMs);
+    const frames = await captureFrames(tabId, videoKey, startMs, endMs);
     const result = await detectAndCrop(frames);
     await apiJson(`/videos/${videoId}/faces`, { method: "POST", body: { requestId, frames: result.frames } });
   } catch (err) {
@@ -53,61 +52,65 @@ async function captureFacesFor({ requestId, videoId, videoKey, startMs, endMs })
   }
 }
 
+async function getPageVideo() {
+  const page = await getActiveVideoContext().catch(() => null);
+  if (!page?.context) return null;
+  currentTabId = page.tabId;
+  const snap = await getVideoDetails(page.tabId, page.context.key).catch(() => page.context);
+  const { video } = await apiJson("/videos", { method: "POST", body: { sourceUrl: snap.url, context: snap } });
+  return { videoId: video.id, videoKey: snap.key, videoTitle: snap.title, tabId: page.tabId };
+}
+
 const chatView = createChatView({
   bodyEl: rightBody,
   onSeek: seekTo,
-  onCaptureFaces: captureFacesFor,
   // 草稿首条消息：现读一次页面并固定快照；在视频页则建/复用视频→建带 videoId 的会话
   onCreateConversation: async (title) => {
-    const fresh = await getActiveVideoContext().catch(() => null);
-    if (fresh?.context) {
-      currentTabId = fresh.tabId;
-      // 建会话时抓一次更全的视频详情（含 UP 简介/认证），供 get_video_info 使用
-      const snap = await getVideoDetails(fresh.tabId, fresh.context.key).catch(() => fresh.context);
-      pageVideo = snap;
-      pageVideoKey = snap.key;
-      const { video } = await apiJson("/videos", { method: "POST", body: { sourceUrl: snap.url, context: snap } });
-      const data = await apiJson("/conversations", {
-        method: "POST",
-        body: { videoId: video.id, title: (snap.title || title).slice(0, 16) },
-      });
-      const conv = { ...data.conversation, videoKey: snap.key, videoTitle: snap.title };
-      current = conv;
-      rightTabs.hidden = false;
-      await convView.refresh();
-      convView.setActive(conv.id);
-      updateHint();
-      return conv;
-    }
-    // 非视频页 / 读取失败 → 普通会话
-    const conv = await convView.create(title);
-    current = conv;
+    const video = readingVideo ?? await getPageVideo();
+    const label = !readingVideo && video?.videoTitle ? video.videoTitle.slice(0, 16) : title;
+    conversation = await convView.create(label, video?.videoId);
+    readingVideo = video;
     rightTabs.hidden = false;
     updateHint();
-    return conv;
+    return conversation;
   },
   // 服务端缺音频 → 扩展抓当前页面音频上传（带期望 key，抓取前/后核对，避免 A/B 串音频）
-  onNeedAudio: async (videoId, videoKey) => {
-    if (!currentTabId) {
-      await apiJson(`/videos/${videoId}/audio/abort`, { method: "POST" }).catch(() => {});
-      throw new Error("当前没有可用的标签页");
-    }
+  onNeedAudio: uploadAudio,
+});
+
+async function uploadAudio(videoId, videoKey, tabId = currentTabId) {
     try {
-      const blob = await captureAudioBlob(currentTabId, videoKey);
+      const blob = await captureAudioBlob(tabId, videoKey);
       await apiUpload(`/videos/${videoId}/audio`, blob, "audio/mp4");
     } catch (err) {
       await apiJson(`/videos/${videoId}/audio/abort`, { method: "POST" }).catch(() => {});
       throw err;
     }
-  },
-});
+}
+
+async function startAnalysis() {
+  try {
+    const video = await getPageVideo();
+    if (!video) throw new Error("请先打开对应的视频页");
+    const res = await apiFetch(`/videos/${video.videoId}/analyze`, { method: "POST" });
+    if (!res.ok) throw new Error(`启动分析失败（HTTP ${res.status}）`);
+    if (conversation?.videoId !== video.videoId) conversation = null;
+    readingVideo = video;
+    showView("transcript");
+    for await (const msg of readEvents(res)) {
+      if (msg.type === "need_audio") await uploadAudio(msg.videoId, msg.videoKey, video.tabId).catch(() => {});
+      if (msg.type === "capture_faces") await captureFacesFor(msg, video.tabId);
+    }
+  } catch (err) { alert(err.message); }
+}
 
 // 转写页视图（独立管理右栏内容）
 const transcriptView = createTranscriptView({ bodyEl: rightBody, actionsEl: tabActions, onSeek: seekTo });
 
 convView = setupConversations({
   onSelect: (conv) => {
-    current = conv;
+    conversation = conv;
+    readingVideo = conv?.videoId ? { videoId: conv.videoId, videoKey: conv.videoKey, videoTitle: conv.videoTitle } : null;
     showView("chat");
     updateHint();
   },
@@ -156,19 +159,34 @@ function applyTabs() {
   tabTranscript.classList.toggle("active", view === "transcript");
 }
 
-async function renderSummary() {
-  if (!current?.videoId) return showEmpty("这个会话没有关联视频");
+let readerVersion = 0;
+// 只在阅读页轮询；状态变化才取全文，离开页面后旧请求不能覆盖新视图。
+async function watchReader(version) {
+  const target = readingVideo;
+  if (!target?.videoId) return showEmpty("这个会话没有关联视频");
+  let previous = "";
   try {
-    const { video } = await apiJson(`/videos/${current.videoId}`);
-    if (video.summary) return showText(video.summary);
-    showEmpty(video.status === "failed" ? "分析失败：" + (video.error || "") : "视频分析中…（完成后再点一次「总结」）");
-  } catch (err) {
-    showEmpty("读取失败：" + err.message);
-  }
-}
-
-async function renderTranscript() {
-  await transcriptView.load(current);
+    do {
+      const { video } = await apiJson(`/videos/${target.videoId}`);
+      if (version !== readerVersion) return;
+      const phase = `${video.hasTranscript}:${video.analysisStatus}`;
+      if (phase !== previous) {
+        if (view === "transcript" && video.hasTranscript) await transcriptView.load(target, () => version === readerVersion, !!previous);
+        else if (view === "summary" && video.summary) showText(video.summary);
+        else showEmpty(video.analysisStatus === "running" ? (view === "summary" ? "总结生成中…" : "正在转写…") : "尚无结果");
+        if (version !== readerVersion) return;
+        if (["idle", "failed"].includes(video.analysisStatus)) {
+          const button = document.createElement("button");
+          button.textContent = video.analysisStatus === "failed" ? "分析失败，重试" : "分析这个视频";
+          button.onclick = () => { if (pageVideo?.key === target.videoKey) void startAnalysis(); else alert("请先打开对应的视频页"); };
+          tabActions.append(button);
+        }
+        previous = phase;
+      }
+      if (video.analysisStatus !== "running") break;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    } while (version === readerVersion);
+  } catch (err) { if (version === readerVersion) showEmpty("读取失败：" + err.message); }
 }
 
 function clearTabActions() {
@@ -176,51 +194,44 @@ function clearTabActions() {
 }
 
 function showView(next) {
+  const version = ++readerVersion;
   view = next;
   applyTabs();
   clearTabActions();
-  if (!current) {
-    rightTabs.hidden = true;
-    if (next === "chat") {
-      chatView.openDraft();
-      return updateHint();
-    }
-    chatView.close();
-    return showEmpty("从左侧选择或新建一个会话");
+  rightTabs.hidden = !readingVideo && !conversation;
+  if (next === "chat") {
+    if (conversation) return chatView.open(conversation);
+    chatView.openDraft();
+    return updateHint();
   }
-  rightTabs.hidden = false;
-  if (next === "chat") return chatView.open(current);
   chatView.close();
-  if (next === "summary") return void renderSummary();
-  renderTranscript();
+  showEmpty("读取中…");
+  void watchReader(version);
 }
 
 // 新建对话（草稿，首条消息按当前页面绑定）
 function startNewChat() {
-  current = null;
-  view = "chat";
-  applyTabs();
-  clearTabActions();
-  rightTabs.hidden = true;
-  chatView.openDraft();
-  updateHint();
+  readingVideo = null;
+  conversation = null;
+  convView.setActive(null);
+  showView("chat");
 }
 
 // 输入框上方胶囊：草稿=蓝（将对当前视频对话 + 分析按钮）；页面≠会话=琥珀（提示 + 开新对话）；其余隐藏
 function updateHint() {
-  if (!current && pageVideo) {
+  if (!conversation && !readingVideo && pageVideo) {
     chatView.setHint({
       variant: "info",
       text: `将对视频《${pageVideo.title || pageVideo.key}》对话`,
       actionLabel: "分析这个视频",
-      action: () => chatView.sendPrompt("帮我转写并总结这个视频。"),
+      action: startAnalysis,
     });
     return;
   }
-  if (current && current.videoId && pageVideo && current.videoKey && pageVideo.key !== current.videoKey) {
+  if (readingVideo?.videoKey && pageVideo && pageVideo.key !== readingVideo.videoKey) {
     chatView.setHint({
       variant: "warn",
-      text: `本会话是《${current.videoTitle || "该视频"}》｜当前页面《${pageVideo.title || pageVideo.key}》`,
+      text: `正在阅读《${readingVideo.videoTitle || "该视频"}》｜当前页面《${pageVideo.title || pageVideo.key}》`,
       actionLabel: "用当前视频开新对话",
       action: () => startNewChat(),
     });
@@ -240,9 +251,8 @@ async function pollCurrentVideo() {
   }
   const ctx = r?.context ?? null;
   currentTabId = r?.tabId ?? null;
-  const changed = (ctx?.key ?? null) !== pageVideoKey;
+  const changed = ctx?.key !== pageVideo?.key;
   pageVideo = ctx;
-  pageVideoKey = ctx?.key ?? null;
   if (changed) updateHint();
 }
 
@@ -253,11 +263,7 @@ async function showApp() {
   meEmail.title = user.email;
   authEl.hidden = true;
   appEl.hidden = false;
-  current = null;
-  view = "chat";
-  applyTabs();
-  rightTabs.hidden = true;
-  chatView.openDraft();
+  startNewChat();
   await convView.refresh();
   await pollCurrentVideo();
   updateHint();
@@ -274,6 +280,7 @@ setupAuth({
 });
 
 logoutBtn.onclick = async () => {
+  readerVersion++;
   chatView.close();
   await clearToken();
   showAuth();
@@ -287,11 +294,11 @@ setInterval(pollCurrentVideo, 1500);
 // 转写页可见时，按播放进度高亮当前句（约 350ms 一次）
 let playbackBusy = false;
 setInterval(async () => {
-  if (view !== "transcript" || !current?.videoId || !currentTabId || playbackBusy) return;
-  if (current.videoKey && pageVideoKey !== current.videoKey) return;
+  if (view !== "transcript" || !readingVideo || !currentTabId || playbackBusy) return;
+  if (readingVideo.videoKey && pageVideo?.key !== readingVideo.videoKey) return;
   playbackBusy = true;
   try {
-    const s = await getPlayback(currentTabId, current.videoKey);
+    const s = await getPlayback(currentTabId, readingVideo.videoKey);
     if (s) transcriptView.setActiveTime(s.timeMs);
   } catch {
     /* ignore */

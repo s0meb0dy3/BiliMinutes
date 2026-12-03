@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../src/db/index.ts";
 import { videos } from "../src/db/schema.ts";
-import { createVideoTools } from "../src/tools.ts";
+import { videoInfoTool } from "../src/tools.ts";
 
 const key1 = `TEST:INFO:${Date.now()}`;
 const [v1] = await db.insert(videos).values({
@@ -20,7 +20,7 @@ const [v1] = await db.insert(videos).values({
     partTitle: "第一期",
   },
 }).returning();
-const info = createVideoTools(v1.id).find((t) => t.name === "get_video_info")!;
+const info = videoInfoTool(v1.id);
 console.log("has get_video_info:", Boolean(info));
 const r: any = await info.execute("t1", {} as any);
 console.log("---- 全字段 ----");
@@ -31,7 +31,7 @@ const key2 = `TEST:INFO2:${Date.now()}`;
 const [v2] = await db.insert(videos).values({
   sourceKey: key2, title: "老标题", status: "ready", context: { owner: "老UP" },
 }).returning();
-const i2 = createVideoTools(v2.id).find((t) => t.name === "get_video_info")!;
+const i2 = videoInfoTool(v2.id);
 const r2: any = await i2.execute("t2", {} as any);
 console.log("---- 旧的最小 context ----");
 console.log(r2.content[0].text.replace(/\n/g, " | "));

@@ -4,14 +4,8 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL ?? "",
   jwtSecret: process.env.JWT_SECRET ?? "",
   deepseekApiKey: process.env.DEEPSEEK_API_KEY,
-  tavilyApiKey: process.env.TAVILY_API_KEY,
   // 视频相关文件（音频/头像）根目录，DB 只存相对路径
   dataDir: process.env.DATA_DIR ?? "data",
   bailianApiKey: process.env.BAILIAN_API_KEY,
   bailianModel: process.env.BAILIAN_MODEL ?? "qwen-audio-3.1-asr-flash-filetrans",
-  langfuse: {
-    publicKey: process.env.LANGFUSE_PUBLIC_KEY,
-    secretKey: process.env.LANGFUSE_SECRET_KEY,
-    baseUrl: process.env.LANGFUSE_BASE_URL,
-  },
 };

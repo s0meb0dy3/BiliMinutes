@@ -73,6 +73,7 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
     const article = document.createElement("article");
     article.className = "paragraph";
     article.dataset.paragraphId = p.id;
+    article.dataset.speakerId = p.speakerId;
     const index = state.indexById.get(p.speakerId) ?? 0;
 
     const meta = document.createElement("div");
@@ -236,31 +237,52 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
     setActive(activeCueAt(state.cues, timeMs));
   }
 
-  async function load(conversation) {
-    revokeAvatars();
-    bodyEl.replaceChildren();
-    state = null;
-    translations = null;
-    bilingual = false;
-    follow = true;
-    activeCue = null;
-    activeParagraph = null;
+  async function load(conversation, isCurrent = () => true, refresh = false) {
+    const keepReader = refresh && state?.videoId === conversation?.videoId && bodyEl.contains(scrollEl);
+    if (!keepReader) {
+      revokeAvatars();
+      bodyEl.replaceChildren();
+      state = null;
+      translations = null;
+      bilingual = false;
+      follow = true;
+      activeCue = null;
+      activeParagraph = null;
+    }
     if (!conversation?.videoId) return empty("这个会话没有关联视频");
 
     let data;
     try {
       data = await apiJson(`/videos/${conversation.videoId}/transcript`);
     } catch {
-      return empty("逐字稿还没生成（分析中…）");
+      if (isCurrent()) empty("逐字稿还没生成（分析中…）");
+      return;
     }
+    if (!isCurrent()) return;
     const t = data.transcript ?? {};
     const cues = t.cues ?? [];
     if (!cues.length) return empty("还没有逐字稿");
 
     const ids = Array.from(new Set(cues.map((c) => c.speakerId)));
-    avatarUrls = await resolveAvatars(conversation.videoId, ids, t.avatars ?? {});
+    const urls = await resolveAvatars(conversation.videoId, ids, t.avatars ?? {});
+    if (!isCurrent()) {
+      for (const url of Object.values(urls)) if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      return;
+    }
+    revokeAvatars();
+    avatarUrls = urls;
     for (const url of Object.values(avatarUrls)) if (url.startsWith("blob:")) objectUrls.push(url);
 
+    if (keepReader) {
+      // 只替换段落署名和头像，不重建正文或改变跟随、翻译与滚动位置。
+      state.speakers = t.speakers ?? {};
+      for (const article of scrollEl.querySelectorAll(".paragraph")) {
+        const id = article.dataset.speakerId;
+        article.querySelector(".avatar-image").src = urls[id];
+        article.querySelector(".person-name").textContent = personName(id, state.indexById.get(id), state.speakers);
+      }
+      return;
+    }
     translations = t.translations?.["zh-CN"] ?? null;
     state = {
       videoId: conversation.videoId,
