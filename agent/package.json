@@ -1,5 +1,5 @@
 {
-  "name": "videotrace-agent",
+  "name": "bili-minutes-agent",
   "private": true,
   "type": "module",
   "scripts": {

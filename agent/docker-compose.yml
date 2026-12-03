@@ -1,17 +1,17 @@
 services:
   postgres:
     image: postgres:17
-    container_name: videotrace-postgres
+    container_name: bili-minutes-postgres
     environment:
-      POSTGRES_USER: videotrace
-      POSTGRES_PASSWORD: videotrace
-      POSTGRES_DB: videotrace
+      POSTGRES_USER: bili_minutes
+      POSTGRES_PASSWORD: bili_minutes
+      POSTGRES_DB: bili_minutes
     ports:
       - "127.0.0.1:5432:5432"   # 只绑本机，不对外
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U videotrace -d videotrace"]
+      test: ["CMD-SHELL", "pg_isready -U bili_minutes -d bili_minutes"]
       interval: 5s
       timeout: 3s
       retries: 10
