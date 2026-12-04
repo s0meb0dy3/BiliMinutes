@@ -104,7 +104,7 @@ export async function chatRoutes(app: FastifyInstance) {
     });
 
     try {
-      await traceRun("chat.turn", text, { sessionId: conversationId, videoId: conv.videoId, userId: req.userId }, async () => {
+      await traceRun("chat.turn", text, { sessionId: conversationId, videoId: conv.videoId, userId: req.userId, metadata: { route: "chat" } }, async () => {
       await agent.prompt(text);
       if (agent.state.errorMessage) throw new Error(agent.state.errorMessage);
       // 历史只记逐字稿引用，不重复保存全文。

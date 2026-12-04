@@ -66,7 +66,7 @@ export function analyzeVideo(videoId: string, videoKey: string, send: Send) {
   async function run() {
     const [video] = await db.select({ summary: videos.summary }).from(videos).where(eq(videos.id, videoId));
     if (video.summary) return;
-    await traceRun("video.analyze", { videoId, videoKey }, { videoId }, analyze);
+    await traceRun("video.analyze", { videoId, videoKey }, { videoId, metadata: { route: "analyze" } }, analyze);
   }
 
   async function analyze() {
