@@ -90,6 +90,10 @@ flowchart TB
 
 ## 4. 技术选型
 
+**查看 Agent 轨迹**：在项目根目录 `.env` 设置 `LANGFUSE_BASE_URL`（项目所在区域）、`LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`，重启后端。普通问答查 `chat.turn`，同一会话按 Session 聚合；后台分析查 `video.analyze`，按 metadata 的 `videoId` 筛选。已有摘要直接复用，不产生分析 trace。
+
+每次模型调用和每次工具执行单独记录。排查头像时，先看 `inspect_faces` 的候选帧，再看 `update_speaker` 的候选编号，最后看 `publish` 的已发布头像。开启后，新请求使用的输入（包括历史上下文）、模型输出和图片会原样发送到所配置的项目；不回填历史、不上传原始音频。未配置密钥时不启用追踪。
+
 | 层 | 选型 | 说明 |
 |---|---|---|
 | 客户端 | Chrome 扩展（原生 HTML/CSS/JS 模块） | 免打包，侧栏 chatbox |

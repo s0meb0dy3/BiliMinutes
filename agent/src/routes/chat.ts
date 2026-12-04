@@ -6,6 +6,7 @@ import { db } from "../db/index.ts";
 import { conversations, messages, videos } from "../db/schema.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { createAgent } from "../agent.ts";
+import { traceRun } from "../tracing.ts";
 import { tools as baseTools, createChatTools } from "../tools.ts";
 import { ensureVideoAudio } from "../analysis.ts";
 import { normalizeHistory } from "../history.ts";
@@ -103,6 +104,7 @@ export async function chatRoutes(app: FastifyInstance) {
     });
 
     try {
+      await traceRun("chat.turn", text, { sessionId: conversationId, videoId: conv.videoId, userId: req.userId }, async () => {
       await agent.prompt(text);
       if (agent.state.errorMessage) throw new Error(agent.state.errorMessage);
       // 历史只记逐字稿引用，不重复保存全文。
@@ -116,6 +118,8 @@ export async function chatRoutes(app: FastifyInstance) {
       await db.transaction(async (tx) => {
         if (toStore.length) await tx.insert(messages).values(toStore.map((m) => ({ conversationId, role: m.role, content: m })));
         await tx.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, conversationId));
+      });
+      return agent.state.messages.at(-1)?.content;
       });
       send({ type: "done" });
     } catch (err: any) {

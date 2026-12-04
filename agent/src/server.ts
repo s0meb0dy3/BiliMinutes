@@ -8,6 +8,9 @@ import { conversationsRoutes } from "./routes/conversations.ts";
 import { chatRoutes } from "./routes/chat.ts";
 import { videosRoutes } from "./routes/videos.ts";
 
+import { initTracing, shutdownTracing } from "./tracing.ts";
+
+initTracing();
 const app = Fastify({ logger: true, bodyLimit: 512 * 1024 * 1024 });
 
 // 音频原始二进制：作为流交给路由自己写入磁盘（不整体读进内存）
@@ -31,6 +34,7 @@ try {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
     await app.close();
+    await shutdownTracing();
     await pool.end();
     process.exit(0);
   });

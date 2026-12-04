@@ -3,6 +3,7 @@ import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
 import { createModels } from "@earendil-works/pi-ai";
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import { tools as defaultTools } from "./tools.ts";
+import { tracedTools, tracedStream } from "./tracing.ts";
 
 const DEFAULT_SYSTEM_PROMPT =
   "你是一个简洁的中文助手。需要最新信息或不确定时调用 web_search 联网搜索。";
@@ -23,10 +24,10 @@ export function createAgent(messages: any[] = [], options: CreateAgentOptions = 
     initialState: {
       systemPrompt: options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
       model,
-      tools: options.tools ?? defaultTools,
+      tools: tracedTools(options.tools ?? defaultTools),
       thinkingLevel: options.thinkingLevel ?? "high",
       messages,   // 历史消息（完整消息对象数组），用于恢复上下文
     },
-    streamFn: models.streamSimple.bind(models),
+    streamFn: tracedStream(models.streamSimple.bind(models)),
   });
 }
