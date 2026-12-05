@@ -56,7 +56,7 @@ export function setupAuth({ onSuccess }) {
       await setToken(data.token);
       await onSuccess();
     } catch (err) {
-      showError(err.message ?? "网络错误，请确认本地服务已启动");
+      showError(err.message ?? "网络错误，请稍后重试");
     } finally {
       submit.disabled = false;
       submit.textContent = label;

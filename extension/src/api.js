@@ -1,5 +1,7 @@
 // API 封装：基址、token 存取、统一请求（自动带 token；带 token 的 401 视为登录失效）。
-export const API_BASE = "http://127.0.0.1:3100";
+// 默认走生产环境；手动打开 sidepanel 并带 local=1 参数时仍可连接本机后端。
+const localDev = new URLSearchParams(location.search).get("local") === "1";
+export const API_BASE = localDev ? "http://127.0.0.1:3100" : "https://minutes.peteryao.cn/api";
 
 const TOKEN_KEY = "vt_token";
 

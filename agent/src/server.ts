@@ -23,8 +23,8 @@ await app.register(chatRoutes);
 await app.register(videosRoutes);
 
 try {
-  await app.listen({ port: config.port, host: "127.0.0.1" });
-  console.log(`服务已启动：http://127.0.0.1:${config.port}`);
+  await app.listen({ port: config.port, host: config.host });
+  console.log(`服务已启动：http://${config.host}:${config.port}`);
 } catch (err) {
   app.log.error(err);
   process.exit(1);

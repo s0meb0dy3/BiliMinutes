@@ -1,5 +1,7 @@
 // 集中读取环境变量。运行脚本用 `--env-file`（或 process.loadEnvFile）加载 .env。
 export const config = {
+  // 本地默认只监听回环地址；容器内由 Compose 设置为 0.0.0.0。
+  host: process.env.HOST ?? "127.0.0.1",
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: process.env.DATABASE_URL ?? "",
   jwtSecret: process.env.JWT_SECRET ?? "",
