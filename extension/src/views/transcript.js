@@ -109,7 +109,8 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
     time.type = "button";
     time.className = "timestamp";
     time.textContent = fmtTime(p.startMs);
-    time.onclick = () => onSeek?.(p.startMs);
+    time.dataset.cueId = String(p.cues[0].id);
+    time.dataset.timeMs = String(p.startMs);
     meta.append(avatar, name, time);
 
     const text = document.createElement("p");
@@ -119,9 +120,9 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
       sentence.className = "sentence";
       sentence.dataset.cueId = String(cue.id);
       sentence.dataset.paragraphId = p.id;
+      sentence.dataset.timeMs = String(cue.startMs);
       sentence.textContent = cue.text;
       sentence.title = `点击从 ${fmtTime(cue.startMs)} 播放`;
-      sentence.onclick = () => onSeek?.(cue.startMs);
       text.append(sentence);
       const nodes = cueNodes.get(String(cue.id)) || [];
       nodes.push(sentence);
@@ -140,9 +141,9 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
         span.className = "sentence";
         span.dataset.cueId = String(cue.id);
         span.dataset.paragraphId = p.id;
+        span.dataset.timeMs = String(cue.startMs);
         span.textContent = text;
         span.title = `点击从 ${fmtTime(cue.startMs)} 播放`;
-        span.onclick = () => onSeek?.(cue.startMs);
         tr.append(span);
         const nodes = cueNodes.get(String(cue.id)) || [];
         nodes.push(span);
@@ -200,9 +201,21 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
     };
     scrollEl.addEventListener("wheel", pauseFollow, { passive: true });
     scrollEl.addEventListener("touchmove", pauseFollow, { passive: true });
+    // 整个转写区只挂一个点击监听，长视频下不再为每个句子创建闭包和监听器。
+    scrollEl.addEventListener("click", (e) => {
+      const target = e.target.closest?.("[data-time-ms]");
+      if (!target || !scrollEl.contains(target)) return;
+      const ms = Number(target.dataset.timeMs);
+      if (!Number.isFinite(ms)) return;
+      // 先高亮被点击的句子，再异步通知播放器，避免等待轮询造成“点了没反应”。
+      if (target.dataset.cueId) setActive(String(target.dataset.cueId), { scroll: false });
+      onSeek?.(ms);
+    });
 
     const paragraphs = paragraphize(state.cues);
-    for (const p of paragraphs) scrollEl.append(renderParagraph(p));
+    const fragment = document.createDocumentFragment();
+    for (const p of paragraphs) fragment.append(renderParagraph(p));
+    scrollEl.append(fragment);
 
     bodyEl.append(scrollEl);
   }
@@ -238,7 +251,7 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
     }
   }
 
-  function setActive(cueId) {
+  function setActive(cueId, { scroll = true } = {}) {
     if (activeCue === cueId) return;
     for (const node of cueNodes.get(activeCue) || []) node.classList.remove("active");
     if (activeParagraph) paragraphNodes.get(activeParagraph)?.classList.remove("active-paragraph");
@@ -247,7 +260,7 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
     activeCue = cueId;
     activeParagraph = nodes[0]?.dataset.paragraphId ?? null;
     if (activeParagraph) paragraphNodes.get(activeParagraph)?.classList.add("active-paragraph");
-    scrollToActive();
+    if (scroll) scrollToActive();
   }
 
   // 由播放进度驱动高亮
@@ -301,7 +314,6 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
       cues,
       speakers: t.speakers ?? {},
       indexById: new Map(ids.map((id, i) => [id, i])),
-      cuesById: new Map(cues.map((c) => [String(c.id), c])),
     };
     render();
   }

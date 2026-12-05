@@ -15,17 +15,19 @@ export function paragraphize(cues, { targetChars = 250 } = {}) {
   for (const turn of speakerTurns(cues)) {
     let group = [];
     let count = 0;
+    let endMs = 0;
     const flush = () => {
       if (!group.length) return;
       paragraphs.push({
         id: `p${paragraphs.length + 1}`,
         speakerId: group[0].speakerId,
         startMs: group[0].startMs,
-        endMs: Math.max(...group.map((c) => c.endMs)),
+        endMs,
         cues: group,
       });
       group = [];
       count = 0;
+      endMs = 0;
     };
     for (const cue of turn) {
       const size = charCount(cue.text);
@@ -33,6 +35,7 @@ export function paragraphize(cues, { targetChars = 250 } = {}) {
       if (group.length && (count >= targetChars || Math.abs(count + size - targetChars) > Math.abs(count - targetChars))) flush();
       group.push(cue);
       count += size;
+      if (cue.endMs > endMs) endMs = cue.endMs;
     }
     flush();
   }

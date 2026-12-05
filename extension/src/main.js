@@ -98,12 +98,19 @@ async function seekTo(ms) {
   const video = videoFromConversation();
   if (!video) return;
   try {
-    const page = await getActiveVideoContext();
-    if (!page) throw new Error("请先打开该视频页面");
-    if (video.videoKey && page.context.key !== video.videoKey) {
-      throw new Error("当前页面不是正在阅读的视频");
+    // 优先复用当前页面视频的标签页，避免每次点击都注入脚本重新查询活动页。
+    let tabId = state.pageVideo?.key === video.videoKey ? currentTabId : null;
+    if (!tabId) {
+      // 只有缓存缺失时才重新读取活动页，并继续校验是不是正在阅读的视频。
+      const page = await getActiveVideoContext();
+      if (!page) throw new Error("请先打开该视频页面");
+      if (page.context.key !== video.videoKey) {
+        throw new Error(`当前页面不是正在阅读的视频，请先打开《${video.videoTitle || "该视频"}》`);
+      }
+      tabId = page.tabId;
     }
-    await seekVideo(page.tabId, page.context.key, ms, true);
+    if (!tabId) throw new Error(`请先打开《${video.videoTitle || "该视频"}》页面`);
+    await seekVideo(tabId, video.videoKey, ms, true);
   } catch (err) {
     showToast("跳转失败：" + err.message);
   }

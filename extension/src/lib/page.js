@@ -247,8 +247,15 @@ export async function seekVideo(tabId, expectedKey, milliseconds, play = true) {
       if (expectedKey && key !== expectedKey) throw new Error("当前页面不是该会话的视频");
       const video = document.querySelector(".bpx-player-video-wrap video") || document.querySelector("video");
       if (!video) throw new Error("播放器尚未就绪");
-      video.currentTime = milliseconds / 1000;
-      if (play) video.play().catch(() => {});
+      const seconds = milliseconds / 1000;
+      // B 站播放器内部维护了缓冲和跳转状态，优先走它自己的 seek。
+      if (window.player && typeof window.player.seek === "function") {
+        window.player.seek(seconds);
+        if (play && typeof window.player.play === "function") window.player.play();
+      } else {
+        video.currentTime = seconds;
+        if (play) video.play().catch(() => {});
+      }
       return true;
     },
   });

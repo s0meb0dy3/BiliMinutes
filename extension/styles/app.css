@@ -222,7 +222,7 @@ details.msg.tool > summary::-webkit-details-marker { display: none; }
 .reader.transcript { white-space: normal; }
 
 /* 转写页：按说话人段落 + 头像 */
-.paragraph { margin: 0 0 22px; }
+.paragraph { margin: 0 0 22px; contain: layout style paint; }
 .paragraph-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .paragraph-meta .avatar { position: relative; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: var(--line); }
 .avatar-image { display: block; width: 100%; height: 100%; object-fit: cover; }
