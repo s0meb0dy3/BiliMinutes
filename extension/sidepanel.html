@@ -52,7 +52,7 @@
           <span class="brand-name">Bili Minutes</span>
         </div>
       </div>
-      <button id="new-chat" class="new-chat" type="button">＋ 新对话</button>
+      <button id="new-chat" class="new-chat" type="button">＋ 新视频</button>
       <nav id="conv-list" class="conv-list" aria-label="会话列表"></nav>
       <div class="user-row">
         <span id="me-avatar" class="avatar" aria-hidden="true"></span>
@@ -69,10 +69,25 @@
           <button id="tab-summary" class="seg" type="button">总结</button>
           <button id="tab-transcript" class="seg" type="button">转写</button>
         </div>
-        <div id="tab-actions" class="tab-actions"></div>
+        <div id="tab-actions" class="tab-actions">
+          <div id="summary-actions" class="tab-action-group" hidden></div>
+          <div id="transcript-actions" class="tab-action-group" hidden></div>
+        </div>
       </div>
-      <div id="right-body" class="right-body"></div>
+      <div id="right-body" class="right-body">
+        <div id="job-progress" class="job-progress" hidden></div>
+        <div id="reader-notice" class="reader-notice" hidden>
+          <span class="reader-notice-icon" aria-hidden="true">⚠</span>
+          <span id="reader-notice-text" class="reader-notice-text"></span>
+          <button id="reader-notice-open" class="notice-btn" type="button">打开原视频</button>
+        </div>
+        <div id="draft-host" class="view-host"></div>
+        <div id="chat-host" class="view-host"></div>
+        <div id="summary-host" class="view-host" hidden></div>
+        <div id="transcript-host" class="view-host" hidden></div>
+      </div>
     </main>
+    <div id="toast" class="toast" role="status" hidden></div>
   </section>
 
   <script type="module" src="src/main.js"></script>

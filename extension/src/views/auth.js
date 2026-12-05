@@ -64,4 +64,15 @@ export function setupAuth({ onSuccess }) {
   };
 
   renderMode();
+
+  return {
+    // 退出或登录失效时回到干净的登录页，不保留密码。
+    reset() {
+      mode = "login";
+      passwordEl.value = "";
+      showError("");
+      renderMode();
+      emailEl.focus();
+    },
+  };
 }

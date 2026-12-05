@@ -1,20 +1,20 @@
-// 右栏聊天：草稿/历史渲染 + 发送（SSE 流式：思考/正文/工具/要音频）。
+// 右栏聊天：加载视频会话历史并发送消息（SSE 流式）。
 import { apiFetch, apiJson, readEvents } from "../api.js";
 import { renderMarkdown } from "../lib/markdown.js";
 
-function makeTitle(text) {
-  const t = text.replace(/\s+/g, " ").trim();
-  if (!t) return "新对话";
-  return t.length > 16 ? t.slice(0, 16) + "…" : t;
-}
-
-export function createChatView({ bodyEl, onCreateConversation, onNeedAudio, onSeek }) {
+export function createChatView({
+  bodyEl,
+  onNeedAudio,
+  onSeek,
+  onError,
+}) {
   let conv = null;
   let abort = null;
   let sending = false;
+  let loading = false;
+  let session = 0;
   let ui = null;
   let cueMap = new Map(); // 句子 id → 起始毫秒（用于 [[cue:id]] 点击跳转）
-  let hint = { variant: "info", text: "", actionLabel: "", action: null }; // 输入框上方胶囊（蓝=正常 / 琥珀=页面不一致）
 
   const fmt = (ms) => {
     const s = Math.floor(ms / 1000);
@@ -31,16 +31,17 @@ export function createChatView({ bodyEl, onCreateConversation, onNeedAudio, onSe
     });
   }
 
-  // 拉取本会话视频的句子时间表，供引用点击
-  async function ensureCueMap(conversation) {
-    cueMap = new Map();
-    if (!conversation?.videoId) return;
+  // 拉取本会话视频的句子时间表；返回新 Map，避免旧请求覆盖新会话。
+  async function loadCueMap(conversation) {
+    const next = new Map();
+    if (!conversation?.videoId) return next;
     try {
       const data = await apiJson(`/videos/${conversation.videoId}/transcript`);
-      for (const c of data.transcript?.cues ?? []) cueMap.set(String(c.id), c.startMs);
+      for (const c of data.transcript?.cues ?? []) next.set(String(c.id), c.startMs);
     } catch {
       /* 还没转写：引用就按原文显示 */
     }
+    return next;
   }
 
   const blockText = (content) =>
@@ -95,71 +96,45 @@ export function createChatView({ bodyEl, onCreateConversation, onNeedAudio, onSe
     }
   }
 
-  async function loadHistory(container, id) {
+  async function loadHistory(container, id, token) {
     try {
       const data = await apiJson(`/conversations/${id}`);
+      if (token !== session || conv?.id !== id) return;
       for (const m of data.messages ?? []) renderStoredMessage(container, m.content);
       container.scrollTop = container.scrollHeight;
     } catch (err) {
-      addBubble(container, "error", "加载历史失败：" + err.message);
+      if (token === session && conv?.id === id) addBubble(container, "error", "加载历史失败：" + err.message);
     }
   }
 
-  // 渲染输入框上方的胶囊（图标 + 文本 + 可选按钮），颜色按 variant
-  function renderHint() {
+  function syncComposer() {
     if (!ui) return;
-    ui.hintEl.replaceChildren();
-    if (!hint.text) {
-      ui.hintEl.hidden = true;
-      return;
-    }
-    ui.hintEl.hidden = false;
-    ui.hintEl.className = "chat-hint " + (hint.variant === "warn" ? "warn" : "info");
-    const icon = document.createElement("span");
-    icon.className = "chat-hint-icon";
-    icon.textContent = hint.variant === "warn" ? "⚠" : "🎬";
-    const span = document.createElement("span");
-    span.className = "chat-hint-text";
-    span.textContent = hint.text;
-    span.title = hint.text;
-    ui.hintEl.append(icon, span);
-    if (hint.actionLabel && hint.action) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "chat-hint-btn";
-      b.textContent = hint.actionLabel;
-      b.onclick = () => hint.action();
-      ui.hintEl.append(b);
-    }
+    ui.input.disabled = loading;
+    ui.sendBtn.disabled = sending || loading;
   }
 
-  function setHint(next) {
-    hint = {
-      variant: next?.variant === "warn" ? "warn" : "info",
-      text: next?.text ?? "",
-      actionLabel: next?.actionLabel ?? "",
-      action: typeof next?.action === "function" ? next.action : null,
-    };
-    renderHint();
+  function resetSession() {
+    session++;
+    abort?.abort();
+    abort = null;
+    sending = false;
+    loading = false;
+    conv = null;
+    cueMap = new Map();
+    if (ui) {
+      ui.messages.replaceChildren();
+      ui.input.value = "";
+      syncComposer();
+    }
   }
 
   async function send(container, input, sendBtn) {
     const text = input.value.trim();
-    if (!text || sending) return;
-    sending = true;
-    sendBtn.disabled = true;
+    if (!text || sending || loading || !conv) return;
 
-    if (!conv) {
-      try {
-        conv = await onCreateConversation(makeTitle(text));
-        await ensureCueMap(conv);
-      } catch (err) {
-        addBubble(container, "error", "创建会话失败：" + err.message);
-        sending = false;
-        sendBtn.disabled = false;
-        return;
-      }
-    }
+    const token = session;
+    sending = true;
+    syncComposer();
 
     addBubble(container, "me", text);
     input.value = "";
@@ -206,52 +181,60 @@ export function createChatView({ bodyEl, onCreateConversation, onNeedAudio, onSe
         return;
       }
       for await (const msg of readEvents(res)) {
-          if (msg.type === "thinking") chunk("think", msg.text);
-          else if (msg.type === "text") chunk("bot", msg.text);
-          else if (msg.type === "tool") toolEls.set(msg.toolCallId, addTool(container, msg.toolName, "参数：" + JSON.stringify(msg.args ?? {})));
-          else if (msg.type === "tool_end") {
-            const t = toolEls.get(msg.toolCallId);
-            if (t) {
-              t.s.textContent = `${msg.isError ? "⚠️" : "🔧"} ${msg.toolName}`;
-              t.b.textContent = msg.result || (msg.isError ? "调用失败" : "完成");
+        if (token !== session) return;
+        if (msg.type === "thinking") chunk("think", msg.text);
+        else if (msg.type === "text") chunk("bot", msg.text);
+        else if (msg.type === "tool") toolEls.set(msg.toolCallId, addTool(container, msg.toolName, "参数：" + JSON.stringify(msg.args ?? {})));
+        else if (msg.type === "tool_end") {
+          const t = toolEls.get(msg.toolCallId);
+          if (t) {
+            t.s.textContent = `${msg.isError ? "⚠️" : "🔧"} ${msg.toolName}`;
+            t.b.textContent = msg.result || (msg.isError ? "调用失败" : "完成");
+          }
+        } else if (msg.type === "need_audio") {
+          // 服务端缺音频，请求扩展上传；异步处理，不阻塞读流
+          const note = addBubble(container, "bot", "（正在获取音频…）");
+          container.scrollTop = container.scrollHeight;
+          void (async () => {
+            try {
+              await onNeedAudio?.(msg.videoId, msg.videoKey);
+              note.textContent = "（音频已上传，正在转写…）";
+            } catch (err) {
+              note.className = "msg error";
+              note.textContent = "（获取音频失败：" + err.message + "）";
             }
-          } else if (msg.type === "need_audio") {
-            // 服务端缺音频，请求扩展上传；异步处理，不阻塞读流
-            const note = addBubble(container, "bot", "（正在获取音频…）");
-            container.scrollTop = container.scrollHeight;
-            void (async () => {
-              try {
-                await onNeedAudio?.(msg.videoId, msg.videoKey);
-                note.textContent = "（音频已上传，正在转写…）";
-              } catch (err) {
-                note.className = "msg error";
-                note.textContent = "（获取音频失败：" + err.message + "）";
-              }
-            })();
-          } else if (msg.type === "error") addBubble(container, "error", msg.message);
+          })();
+        } else if (msg.type === "error") addBubble(container, "error", msg.message);
       }
+      if (token !== session) return;
       // 本轮可能刚生成逐字稿：补上句子时间表，再把正文里的 [[cue:id]] 变成可点击
       if (conv?.videoId) {
-        await ensureCueMap(conv);
+        const nextCueMap = await loadCueMap(conv);
+        if (token !== session) return;
+        cueMap = nextCueMap;
         for (const el of container.querySelectorAll(".msg.bot")) decorate(el);
       }
       container.scrollTop = container.scrollHeight;
     } catch (err) {
-      if (err.name !== "AbortError") addBubble(container, "error", "连接失败：" + err.message);
+      if (token === session && err.name !== "AbortError") {
+        addBubble(container, "error", "连接失败：" + err.message);
+        onError?.(err);
+      }
     } finally {
-      sending = false;
-      sendBtn.disabled = false;
-      abort = null;
+      if (token === session) {
+        sending = false;
+        abort = null;
+        syncComposer();
+      }
     }
   }
 
   function build() {
-    bodyEl.replaceChildren();
+    if (ui) return ui;
+    const root = document.createElement("div");
+    root.className = "chat-view";
     const messages = document.createElement("div");
     messages.className = "chat-messages";
-    const hintEl = document.createElement("div");
-    hintEl.className = "chat-hint";
-    hintEl.hidden = true;
     const composer = document.createElement("form");
     composer.className = "chat-composer";
     const input = document.createElement("textarea");
@@ -263,7 +246,8 @@ export function createChatView({ bodyEl, onCreateConversation, onNeedAudio, onSe
     sendBtn.className = "chat-send";
     sendBtn.textContent = "发送";
     composer.append(input, sendBtn);
-    bodyEl.append(messages, hintEl, composer);
+    root.append(messages, composer);
+    bodyEl.replaceChildren(root);
 
     composer.onsubmit = (e) => { e.preventDefault(); send(messages, input, sendBtn); };
     // 点正文里的 [[cue:id]] 时间按钮 → 跳转播放
@@ -272,36 +256,68 @@ export function createChatView({ bodyEl, onCreateConversation, onNeedAudio, onSe
       if (btn) onSeek?.(Number(btn.dataset.ms));
     });
     input.onkeydown = (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); composer.requestSubmit(); }
+      // 中文输入法选词时按 Enter 只确认候选词，不发送消息。
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        composer.requestSubmit();
+      }
     };
-    input.focus();
-    ui = { messages, input, sendBtn, hintEl };
-    renderHint();
+    ui = { root, messages, input, sendBtn };
+    syncComposer();
     return ui;
   }
 
   async function open(conversation) {
-    close();
+    if (!conversation) return reset();
+    const { messages, input } = build();
+    show();
+    if (conv?.id === conversation.id) return;
+
+    resetSession();
     conv = conversation;
-    await ensureCueMap(conversation);
-    if (conv !== conversation) return;
-    const { messages } = build();
-    loadHistory(messages, conversation.id);
+    const token = session;
+    loading = true;
+    syncComposer();
+
+    const nextCueMap = await loadCueMap(conversation);
+    if (token !== session) return;
+    cueMap = nextCueMap;
+
+    await loadHistory(messages, conversation.id, token);
+    if (token !== session) return;
+    loading = false;
+    syncComposer();
+    input.focus();
   }
 
-  function openDraft() {
-    close();
-    conv = null;
+  function show() {
     build();
+    ui.root.hidden = false;
   }
 
-  function close() {
-    abort?.abort();
-    abort = null;
-    conv = null;
-    ui = null;
-    bodyEl.replaceChildren();
+  function hide() {
+    if (ui) ui.root.hidden = true;
   }
 
-  return { open, openDraft, setHint, close };
+  function reset() {
+    resetSession();
+    hide();
+  }
+
+  function hasUnsentText() {
+    return Boolean(ui?.input.value.trim());
+  }
+
+  function isSending() {
+    return sending || loading;
+  }
+
+  return {
+    open,
+    show,
+    hide,
+    reset,
+    hasUnsentText,
+    isSending,
+  };
 }

@@ -24,7 +24,7 @@ export const videos = pgTable("videos", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// 会话（归属用户，可指向视频；video_id 为空 = 纯聊天）
+// 会话（归属用户，新会话都指向视频；历史纯聊天记录保留但不再展示）
 export const conversations = pgTable("conversations", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),

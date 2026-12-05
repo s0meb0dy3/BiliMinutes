@@ -1,4 +1,4 @@
-// 左栏：会话列表 + 新建（草稿式）+ 删除。
+// 左栏：视频会话列表 + 新建 + 删除。
 import { apiJson } from "../api.js";
 
 export function setupConversations({ onSelect, onNew }) {
@@ -63,13 +63,14 @@ export function setupConversations({ onSelect, onNew }) {
   async function refresh() {
     await fetchList();
     render();
+    return conversations;
   }
 
-  // 新建会话（标题由首条消息给出），创建后刷新列表并高亮
+  // 创建或复用视频会话，直接返回会话对象；后端保证同一视频只有一个会话
   async function create(title, videoId) {
     const data = await apiJson("/conversations", { method: "POST", body: { title, videoId } });
     await fetchList();
-    setActive(data.conversation.id);
+    render();
     return data.conversation;
   }
 
@@ -87,7 +88,13 @@ export function setupConversations({ onSelect, onNew }) {
     }
   }
 
+  function reset() {
+    conversations = [];
+    currentId = null;
+    listEl.replaceChildren();
+  }
+
   newBtn.onclick = () => onNew();
 
-  return { create, setActive, refresh };
+  return { create, setActive, refresh, reset };
 }

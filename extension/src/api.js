@@ -16,6 +16,10 @@ export async function clearToken() {
 
 export class Unauthorized extends Error {}
 
+function notifyUnauthorized() {
+  window.dispatchEvent(new CustomEvent("vt:unauthorized"));
+}
+
 // 聊天和分析共用流格式，但各自消费不同的事件。
 export async function* readEvents(res) {
   const decoder = new TextDecoder();
@@ -46,6 +50,7 @@ export async function apiFetch(path, { method = "GET", body, signal } = {}) {
   // 只有“已登录还 401”才当作登录失效（登录接口本身 401 是密码错）
   if (res.status === 401 && token) {
     await clearToken();
+    notifyUnauthorized();
     throw new Unauthorized("登录已失效，请重新登录");
   }
   return res;
@@ -69,6 +74,7 @@ export async function apiUpload(path, blob, contentType) {
   });
   if (res.status === 401 && token) {
     await clearToken();
+    notifyUnauthorized();
     throw new Unauthorized("登录已失效，请重新登录");
   }
   const data = await res.json().catch(() => null);

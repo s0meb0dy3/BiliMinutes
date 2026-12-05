@@ -2,7 +2,7 @@
 
 **同一个 B 站公开视频，大家看同一份逐字稿和默认总结，但各聊各的。** 视频资料由系统生成；用户可以触发生成，不能通过聊天改写公共结果。
 
-当前实现把共享分析和私人问答拆成两个入口。已有默认总结的视频直接复用旧结果，不批量重新分析。
+当前实现内部仍把共享分析和私人问答拆成两条链路，但用户侧只有一个入口：草稿页的 `Minutes it!`。已有默认总结的视频直接复用旧结果，不批量重新分析。
 
 ---
 
@@ -21,7 +21,7 @@
 
 ```mermaid
 flowchart TD
-  Start["首次点击「分析这个视频」"] --> ASR["扩展取音频 → 后端调用百炼转写"]
+  Start["草稿页点击「Minutes it!」"] --> ASR["创建视频会话 → 扩展取音频 → 后端转写"]
   ASR -->|保存| Text[("共享逐字稿")]
   Text -->|① 立即展示| View["侧栏：转写 / 总结"]
   Text --> Analyze["后台分析 Agent：读稿、选帧取头像、写总结"]
@@ -34,7 +34,7 @@ flowchart TD
 
 ### 路径一：处理视频，生成共享资料
 
-「分析这个视频」不需要创建会话。入口为 `POST /videos/:id/analyze`：用户指定视频，不提交聊天指令。该 SSE 连接只传媒体请求和结束状态；`GET /videos/:id` 的 `hasTranscript` 表示可读，`analysisStatus` 表示 `idle / running / ready / failed`。
+草稿页只有当前视频和一个 `Minutes it!` 入口。点击时先为该视频创建/复用会话，再调用 `POST /videos/:id/analyze`；该 SSE 连接只传媒体请求和结束状态。`GET /videos/:id` 的 `hasTranscript` 表示可读，`analysisStatus` 表示 `idle / running / ready / failed`。
 
 1. **先展示逐字稿。** 扩展从视频页取音频，后端调用百炼转写并保存带时间戳和说话人编号的逐字稿。转写页立即显示正文，先用「说话人 1 / 2」和默认头像；此时已可提问，不必等总结。
 2. **后台分析，完成后再发布。** 分析 Agent 按固定任务阅读逐字稿、生成默认总结、推断说话人标签。需要头像时，它选择时间段，由扩展在视频页截帧、裁剪并回传候选头像。候选结果不对用户展示；分析结束后，后端一次发布总结、标签和选定头像。无法确认的说话人保留默认信息，不影响阅读。
@@ -114,7 +114,7 @@ flowchart TB
 核心表（MVP）：`users` / `videos` / `transcripts` / `conversations` / `messages` / `files`。
 
 - 视频分析全局共享：`videos`（按 `source_key` 唯一）1—1 `transcripts`、自带 `summary`；`videos` 1—N `files`。
-- 会话归属用户、指向视频：`conversations`（`user_id`，`video_id` 可空=纯聊天）1—N `messages`；同一视频可多会话，不同用户各自会话互不可见。
+- 会话归属用户、指向视频：`conversations`（`user_id`，`video_id`）1—N `messages`；同一用户对同一视频只有一个会话，不同用户各自会话互不可见。
 - `messages.content` 存**完整消息对象**（JSONB，内含 content 块数组）。
 - 文件本体放磁盘，DB 只存路径。
 - **观测交给 Langfuse**，不重复落库；需要"用量/成本统计"再加轻量 `runs`。

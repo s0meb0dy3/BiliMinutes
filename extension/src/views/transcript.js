@@ -42,7 +42,7 @@ async function resolveAvatars(videoId, ids, avatarsBySpeaker) {
   return map;
 }
 
-export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
+export function createTranscriptView({ bodyEl, actionsEl, onSeek, onError }) {
   let state = null;         // { videoId, cues, speakers, indexById, cuesById }
   let avatarUrls = {};
   let objectUrls = [];
@@ -58,6 +58,21 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
   function revokeAvatars() {
     for (const url of objectUrls) URL.revokeObjectURL(url);
     objectUrls = [];
+  }
+
+  function reset() {
+    revokeAvatars();
+    bodyEl.replaceChildren();
+    actionsEl.replaceChildren();
+    state = null;
+    translations = null;
+    bilingual = false;
+    follow = true;
+    cueNodes = new Map();
+    paragraphNodes = new Map();
+    activeCue = null;
+    activeParagraph = null;
+    scrollEl = null;
   }
 
   function empty(text) {
@@ -194,17 +209,21 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
 
   async function doTranslate(btn) {
     if (!state) return;
+    const videoId = state.videoId;
     btn.disabled = true;
     btn.textContent = "翻译中…";
     try {
-      const data = await apiJson(`/videos/${state.videoId}/translate`, { method: "POST", body: {} });
+      const data = await apiJson(`/videos/${videoId}/translate`, { method: "POST", body: {} });
+      // 返回时如果已经换了视频，不把旧译文画到新页面上。
+      if (state?.videoId !== videoId) return;
       translations = data.translations ?? {};
       bilingual = true;
       render();
     } catch (err) {
+      if (state?.videoId !== videoId) return;
       btn.disabled = false;
       btn.textContent = "翻译";
-      alert("翻译失败：" + err.message);
+      onError?.("翻译失败：" + err.message);
     }
   }
 
@@ -240,14 +259,7 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
   async function load(conversation, isCurrent = () => true, refresh = false) {
     const keepReader = refresh && state?.videoId === conversation?.videoId && bodyEl.contains(scrollEl);
     if (!keepReader) {
-      revokeAvatars();
-      bodyEl.replaceChildren();
-      state = null;
-      translations = null;
-      bilingual = false;
-      follow = true;
-      activeCue = null;
-      activeParagraph = null;
+      reset();
     }
     if (!conversation?.videoId) return empty("这个会话没有关联视频");
 
@@ -255,7 +267,7 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
     try {
       data = await apiJson(`/videos/${conversation.videoId}/transcript`);
     } catch {
-      if (isCurrent()) empty("逐字稿还没生成（分析中…）");
+      if (isCurrent()) empty("逐字稿还没生成");
       return;
     }
     if (!isCurrent()) return;
@@ -294,5 +306,5 @@ export function createTranscriptView({ bodyEl, actionsEl, onSeek }) {
     render();
   }
 
-  return { load, setActiveTime };
+  return { load, setActiveTime, reset };
 }

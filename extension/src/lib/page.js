@@ -33,6 +33,28 @@ export async function getActiveVideoContext() {
   return { context, tabId: tab.id };
 }
 
+// 按视频 key 找已打开的 B 站标签页，不要求它是当前活动页。
+export async function findVideoTabId(videoKey) {
+  const bvid = String(videoKey ?? "").split(":")[0];
+  if (!bvid) return null;
+  const tabs = await chrome.tabs.query({ url: `https://www.bilibili.com/video/${bvid}*` });
+  return tabs[0]?.id ?? null;
+}
+
+// 聚焦已打开的原始视频；没有就新开一个标签页。
+export async function openVideoTab(sourceUrl) {
+  if (!sourceUrl) return;
+  const bvid = sourceUrl.match(/\/video\/(BV[\w]+)/)?.[1];
+  if (bvid) {
+    const tabs = await chrome.tabs.query({ url: `https://www.bilibili.com/video/${bvid}*` });
+    if (tabs[0]?.id) {
+      await chrome.tabs.update(tabs[0].id, { active: true });
+      return;
+    }
+  }
+  await chrome.tabs.create({ url: sourceUrl });
+}
+
 // 读当前播放进度（毫秒），用于转写页高亮跟随；expectedKey 核对同一个视频
 export async function getPlayback(tabId, expectedKey) {
   try {

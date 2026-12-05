@@ -112,12 +112,12 @@ erDiagram
 |---|---|---|---|
 | `id` | uuid | PK | |
 | `user_id` | uuid | FK → users.id, not null | 属于哪个用户（隔离） |
-| `video_id` | uuid | FK → videos.id, **可空** | 关联视频；**空 = 纯聊天（无视频）** |
+| `video_id` | uuid | FK → videos.id | 关联视频；新会话必填，历史纯聊天记录保留但不再展示 |
 | `title` | text | | 标题（如视频标题） |
 | `created_at` | timestamptz | not null, default now() | |
 | `updated_at` | timestamptz | not null, default now() | |
 
-> 同一用户可对同一视频开**多个** conversation；不同用户也可各自对同一视频开 conversation（共享同一份 video/transcript/summary，但对话互不可见）。
+> 同一用户对同一视频只有**一个** conversation；不同用户可各自对同一视频开 conversation（共享同一份 video/transcript/summary，但对话互不可见）。历史重复数据保留，列表中只展示最近一条。
 
 ### messages（消息 = 对话里的一条）
 
@@ -222,7 +222,7 @@ files(video_id)
 
 1. **视频分析全局共享（videos 唯一）**：按 `source_key` 去重，ASR/摘要只做一次，多用户、多会话复用——省成本省时间。
 2. **transcripts / summary 各一份，挂 video**：它们是"视频的内容"和"对视频的总结"，与"聊了几次"无关。
-3. **conversation 归属用户、指向 video（可空）**：同一视频可多会话；不同用户各自会话互不可见；`video_id` 为空即纯聊天。
+3. **conversation 归属用户、指向 video**：同一用户对同一视频只有一个会话；不同用户各自会话互不可见。历史 `video_id` 为空的数据不再进入会话列表。
 4. **`content` 存完整消息对象（JSONB）**：整存整取，恢复上下文时直接读回，`toolCall`/`toolResult` 天然配对。
 5. **文件本体入磁盘，DB 只存路径**。
 6. **观测交给 Langfuse**：详细链路不进业务库；需要成本/用量统计再加轻量 `runs`。
