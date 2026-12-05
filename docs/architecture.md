@@ -58,7 +58,7 @@ flowchart TB
 
   subgraph Host["2C2G 服务器（主机）"]
     NGX["Nginx :80/:443（系统安装）"]
-    DATA[("/opt/bili-minutes/data")]
+    DATA[("/srv/bili-minutes/data")]
 
     subgraph Docker["Docker Compose"]
       APP["app 容器<br/>Fastify :3000"]
@@ -76,7 +76,7 @@ flowchart TB
 - **app + postgres 在 Docker**：一条 `docker compose up -d` 启动。
 - `app` 只发布到 `127.0.0.1:3000`，公网只经 Nginx。
 - `postgres` 不发布端口，仅 Docker 内网可访问（app 用服务名 `postgres` 连接）。
-- 文件用 bind mount：app 写 `/app/data`，实际落在主机 `/opt/bili-minutes/data`，Nginx 的 `/files/` 指向同一目录。
+- 文件用 bind mount：app 写 `/app/data`，实际落在主机 `/srv/bili-minutes/data`，Nginx 的 `/files/` 指向同一目录。
 
 ### 端口与网络边界
 

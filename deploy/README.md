@@ -1,82 +1,54 @@
 # 单机 Docker 部署
 
-服务器目录约定：
+## 准备
 
-```text
-/opt/bili-minutes/
-├── app/        # 本仓库
-├── data/       # 音频、头像
-├── backups/    # 数据库和文件备份
-└── app/.env    # 生产环境变量，权限 600
-```
-
-## 首次部署
+需要 Docker 和 Docker Compose。
 
 ```bash
-mkdir -p /opt/bili-minutes/data /opt/bili-minutes/backups
-chown 1000:1000 /opt/bili-minutes/data
-
-cd /opt/bili-minutes/app
+git clone https://github.com/s0meb0dy3/BiliMinutes.git
+cd BiliMinutes
 cp deploy/production.env.example .env
 chmod 600 .env
+```
+
+编辑 `.env`，至少填写：
+
+- `DEEPSEEK_API_KEY`
+- `BAILIAN_API_KEY`
+- `JWT_SECRET`
+- `POSTGRES_PASSWORD`
+
+## 启动
+
+```bash
 docker compose up -d --build
 curl http://127.0.0.1:3100/health
 ```
 
 容器启动时会自动执行数据库迁移。Postgres 不开放主机端口，app 只监听
-`127.0.0.1:3100`，公网请求由主机 Nginx 转发。
+`127.0.0.1:3100`，公网请求由 Nginx 或 Caddy 转发。
 
 ## 更新
 
 ```bash
-cd /opt/bili-minutes/app
 git pull --ff-only
 docker compose up -d --build
 docker compose logs --tail=100 app
 ```
 
-## 常用命令
+`docker compose down` 不会删除 Postgres 数据卷，也不会删除 `data/` 目录。
 
-```bash
-docker compose ps
-docker compose logs -f app
-docker compose restart app
-docker compose down
-```
+## 反向代理
 
-`docker compose down` 不会删除 Postgres 数据卷，也不会删除 `../data`。
-
-## Nginx
-
-将 `deploy/nginx/bili-minutes-api.conf` 放到
-`/etc/nginx/snippets/bili-minutes-api.conf`，并在现有
-`minutes.peteryao.cn` 的 HTTPS server 块中加入：
-
-```nginx
-include /etc/nginx/snippets/bili-minutes-api.conf;
-```
-
-修改后执行：
-
-```bash
-nginx -t
-systemctl reload nginx
-curl https://minutes.peteryao.cn/api/health
-```
-
-## 扩展发布
-
-扩展默认连接生产 API。需要连接本机后端时，手动打开：
+把域名反向代理到：
 
 ```text
-chrome-extension://<扩展 ID>/sidepanel.html?local=1
+http://127.0.0.1:3100
 ```
 
-打包：
+SSE 和音频上传的 Nginx 配置示例见 `deploy/nginx/bili-minutes-api.conf`。
 
-```bash
-scripts/package-extension.sh
-```
+## 扩展连接
 
-产物位于 `dist/bili-minutes-extension-v<版本号>.zip`。创建 GitHub Release 时，
-上传这个 ZIP，并使用 `extension-v<版本号>` 作为标签。
+把 `extension/src/api.js` 的 `API_BASE` 改成你的后端地址，并在
+`extension/manifest.json` 的 `host_permissions` 中加入你的域名。
