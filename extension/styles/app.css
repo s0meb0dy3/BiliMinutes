@@ -1,5 +1,5 @@
 /* 主界面：左栏（会话列表）+ 右栏（内容） */
-.app { height: 100dvh; overflow: hidden; display: flex; }
+.app { position: relative; height: 100dvh; overflow: hidden; display: flex; }
 
 /* ---------- 左栏 ---------- */
 .sidebar {
@@ -10,9 +10,55 @@
   background: var(--surface);
   border-right: 1px solid var(--line);
   min-height: 0;
+  overflow: hidden;
+  transition: width 0.16s ease-out, border-color 0.16s ease-out;
 }
-.sidebar-head { padding: 12px 12px 6px; }
+.sidebar-head { position: relative; padding: 12px 12px 6px; }
 .sidebar-head .brand-name { font-size: var(--fs-sm); }
+
+/* 收起后左栏宽度归零，内容由 overflow 裁掉；按钮在右栏左上角展开 */
+.app.sidebar-collapsed .sidebar { width: 0; border-right-width: 0; }
+.sidebar-toggle {
+  position: absolute;
+  top: 8px;
+  right: 4px;
+  width: 20px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sidebar-toggle:hover { background: rgba(34, 29, 50, 0.06); color: var(--ink); }
+
+.sidebar-expand {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 15;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(34, 29, 50, 0.08);
+}
+.sidebar-expand:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* 给左上角的展开按钮留出位置，避免压住页签或草稿内容 */
+.app.sidebar-collapsed .right-tabs { padding-left: 46px; }
+.app.sidebar-collapsed .right-tabs[hidden] + .right-body { padding-top: 46px; }
 
 .new-chat {
   margin: 6px 10px 8px;

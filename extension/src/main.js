@@ -33,6 +33,9 @@ import { detectAndCrop } from "./lib/face.js";
 
 const authEl = document.querySelector("#auth");
 const appEl = document.querySelector("#app");
+const sidebarEl = document.querySelector("#sidebar");
+const sidebarCollapse = document.querySelector("#sidebar-collapse");
+const sidebarExpand = document.querySelector("#sidebar-expand");
 const logoutBtn = document.querySelector("#logout");
 const meAvatar = document.querySelector("#me-avatar");
 const meEmail = document.querySelector("#me-email");
@@ -61,6 +64,20 @@ let videoWatchToken = 0;
 let draftBusy = false;
 let toastTimer = null;
 const analysisRuns = new Map(); // videoId → { controller }
+
+// 收起/展开左侧会话栏；状态只存在当前页面，不写 storage。
+function setSidebarCollapsed(collapsed, { focus = false } = {}) {
+  const isCollapsed = Boolean(collapsed);
+  appEl.classList.toggle("sidebar-collapsed", isCollapsed);
+  sidebarEl.inert = isCollapsed;
+  sidebarCollapse.setAttribute("aria-expanded", String(!isCollapsed));
+  sidebarExpand.setAttribute("aria-expanded", String(!isCollapsed));
+  sidebarExpand.hidden = !isCollapsed;
+  if (focus) (isCollapsed ? sidebarExpand : sidebarCollapse).focus();
+}
+
+sidebarCollapse.onclick = () => setSidebarCollapsed(true, { focus: true });
+sidebarExpand.onclick = () => setSidebarCollapsed(false, { focus: true });
 
 function showToast(message) {
   toastEl.textContent = message;
@@ -509,6 +526,7 @@ function resetToLogin() {
   progressView.reset();
   convView.reset();
   resetState();
+  setSidebarCollapsed(false);
 
   readerNotice.hidden = true;
   rightTabs.hidden = true;
