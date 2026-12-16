@@ -50,5 +50,13 @@ SSE 和音频上传的 Nginx 配置示例见 `deploy/nginx/bili-minutes-api.conf
 
 ## 扩展连接
 
-把 `extension/src/api.js` 的 `API_BASE` 改成你的后端地址，并在
-`extension/manifest.json` 的 `host_permissions` 中加入你的域名。
+本地验收用 `npm run dev` 和 `dist/extension-local`，测试密钥仅存放在 `~/.config/bili-minutes/dev.env`。
+正式打包在仓库根目录执行 `npm --prefix extension ci`、`npm run release`。自部署时改用
+`VITE_API_BASE=https://your-domain.com/api npm run release`。该命令只生成 `dist/extension` 和 ZIP，不会连接服务器部署。
+
+## 上线顺序
+
+1. `npm test` → `npm run test:e2e` → 使用 DEV 插件人工验收，确认后再提交、推送。
+2. 使用同一版本的后端和扩展，先备份生产数据库和媒体目录，确认服务器 `.env` 已填写正式密钥。
+3. 旧扩展不支持新版一次性音频请求。安排升级窗口并通知用户，或先完成兼容改造；不要直接覆盖正在使用的旧服务。
+4. 按上面的更新步骤部署后端，检查迁移和 `/health`，用正式包验证新视频上传、问答和画面回传，成功后再发布 ZIP。

@@ -5,9 +5,20 @@ export const config = {
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: process.env.DATABASE_URL ?? "",
   jwtSecret: process.env.JWT_SECRET ?? "",
-  deepseekApiKey: process.env.DEEPSEEK_API_KEY,
   // 视频相关文件（音频/头像）根目录，DB 只存相对路径
   dataDir: process.env.DATA_DIR ?? "data",
-  bailianApiKey: process.env.BAILIAN_API_KEY,
-  bailianModel: process.env.BAILIAN_MODEL ?? "qwen-audio-3.1-asr-flash-filetrans",
 };
+
+export function checkServerConfig(settings = config) {
+  if (!settings.databaseUrl.trim()) throw new Error("未配置 DATABASE_URL");
+  if (!settings.jwtSecret.trim() || settings.jwtSecret === "replace_with_a_long_random_secret") {
+    throw new Error("请配置独立的 JWT_SECRET");
+  }
+}
+
+// 只在第一个冒号处分隔，保留模型名本身的版本标识。
+export function parseModel(name: string, value: string) {
+  const match = /^([^:\s]+):(\S+)$/.exec(value);
+  if (!match) throw new Error(`${name} 格式应为 服务商:模型名`);
+  return { provider: match[1], id: match[2] };
+}

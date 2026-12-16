@@ -1,0 +1,12 @@
+{
+  "name": "bili-minutes",
+  "private": true,
+  "scripts": {
+    "setup": "npm --prefix agent ci && npm --prefix extension ci && npm --prefix agent exec -- playwright-core install chromium",
+    "dev": "node scripts/dev.mjs start",
+    "stop": "node scripts/dev.mjs stop",
+    "test": "npm --prefix agent test && npm --prefix agent run typecheck && npm --prefix agent run test:ui",
+    "test:e2e": "npm --prefix agent run test:e2e",
+    "release": "sh scripts/package-extension.sh"
+  }
+}

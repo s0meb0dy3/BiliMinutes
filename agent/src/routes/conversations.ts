@@ -1,10 +1,11 @@
 // 会话路由：新建 / 列表 / 详情（+历史消息）。全部按当前用户隔离。
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { conversations, messages, videos } from "../db/schema.ts";
 import { requireAuth } from "../middleware/auth.ts";
+import { accessibleVideo, denied, ensureConversation } from "../video/access.ts";
 
 const createBody = z.object({
   title: z.string().optional(),
@@ -17,61 +18,24 @@ export async function conversationsRoutes(app: FastifyInstance) {
     const parsed = createBody.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: { code: "invalid_body", message: "参数不合法" } });
 
-    const [video] = await db.select({ id: videos.id, title: videos.title })
-      .from(videos)
-      .where(eq(videos.id, parsed.data.videoId))
-      .limit(1);
-    if (!video) return reply.code(404).send({ error: { code: "not_found", message: "视频不存在" } });
+    const video = await accessibleVideo(parsed.data.videoId, req.userId!);
+    if (!video) return reply.code(403).send(denied);
 
-    const [existing] = await db.select({ id: conversations.id })
-      .from(conversations)
-      .where(and(
-        eq(conversations.userId, req.userId!),
-        eq(conversations.videoId, video.id),
-      ))
-      .orderBy(desc(conversations.updatedAt))
-      .limit(1);
-    if (existing) {
-      return reply.send({ conversation: await conversationWithVideo(existing.id), created: false });
-    }
-
-    const [conv] = await db.insert(conversations).values({
-      userId: req.userId!,
-      title: parsed.data.title || video.title?.slice(0, 16) || "视频会话",
-      videoId: video.id,
-    }).returning();
-
-    return reply.code(201).send({
-      conversation: await conversationWithVideo(conv.id),
-      created: true,
-    });
+    // 让数据库裁决并发创建，冲突时读取胜出的那一条。
+    const created = await ensureConversation(req.userId!, video, parsed.data.title);
+    const [conversation] = await db.select(fields).from(conversations)
+      .innerJoin(videos, eq(conversations.videoId, videos.id))
+      .where(and(eq(conversations.userId, req.userId!), eq(conversations.videoId, video.id)));
+    return reply.code(created ? 201 : 200).send({ conversation, created });
   });
 
   // 会话列表（仅本人的视频会话，按更新时间倒序）
   app.get("/conversations", { preHandler: requireAuth }, async (req) => {
-    const rows = await db.select({
-      id: conversations.id,
-      videoId: conversations.videoId,
-      title: conversations.title,
-      createdAt: conversations.createdAt,
-      updatedAt: conversations.updatedAt,
-      videoKey: videos.sourceKey,
-      videoTitle: videos.title,
-    }).from(conversations)
-      .leftJoin(videos, eq(conversations.videoId, videos.id))
-      .where(and(
-        eq(conversations.userId, req.userId!),
-        isNotNull(conversations.videoId),
-      ))
+    const rows = await db.select(fields).from(conversations)
+      .innerJoin(videos, eq(conversations.videoId, videos.id))
+      .where(eq(conversations.userId, req.userId!))
       .orderBy(desc(conversations.updatedAt));
-    // 历史数据可能对同一视频有多个会话，只展示最近一条；原数据保留
-    const seenVideos = new Set<string>();
-    const deduped = rows.filter((row) => {
-      if (!row.videoId || seenVideos.has(row.videoId)) return false;
-      seenVideos.add(row.videoId);
-      return true;
-    });
-    return { conversations: deduped };
+    return { conversations: rows };
   });
 
   // 会话详情 + 历史消息（校验归属）
@@ -99,32 +63,23 @@ export async function conversationsRoutes(app: FastifyInstance) {
     if (!z.string().uuid().safeParse(id).success) {
       return reply.code(404).send({ error: { code: "not_found", message: "会话不存在" } });
     }
-    const [conv] = await db.select({ id: conversations.id, videoId: conversations.videoId }).from(conversations)
+    const [conv] = await db.delete(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.userId, req.userId!)))
-      .limit(1);
+      .returning({ id: conversations.id });
     if (!conv) return reply.code(404).send({ error: { code: "not_found", message: "会话不存在" } });
 
-    // 删除视频会话时一并清理该视频的历史重复会话
-    await db.delete(conversations).where(conv.videoId
-      ? and(eq(conversations.userId, req.userId!), eq(conversations.videoId, conv.videoId))
-      : eq(conversations.id, id));
     return reply.send({ ok: true });
   });
 }
 
 // 会话返回给前端时带上视频信息，恢复时不必再查一次视频
-async function conversationWithVideo(id: string) {
-  const [row] = await db.select({
-    id: conversations.id,
-    videoId: conversations.videoId,
-    title: conversations.title,
-    createdAt: conversations.createdAt,
-    updatedAt: conversations.updatedAt,
-    videoKey: videos.sourceKey,
-    videoTitle: videos.title,
-  }).from(conversations)
-    .leftJoin(videos, eq(conversations.videoId, videos.id))
-    .where(eq(conversations.id, id))
-    .limit(1);
-  return row;
-}
+const fields = {
+  id: conversations.id,
+  videoId: conversations.videoId,
+  title: conversations.title,
+  createdAt: conversations.createdAt,
+  updatedAt: conversations.updatedAt,
+  videoKey: videos.sourceKey,
+  videoPart: sql<string>`${videos.context}->>'part'`,
+  videoTitle: videos.title,
+};

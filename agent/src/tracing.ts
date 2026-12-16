@@ -1,4 +1,5 @@
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { readFileSync } from "node:fs";
 import { LangfuseSpanProcessor } from "@langfuse/otel";
 import { propagateAttributes, startActiveObservation, startObservation, type LangfuseSpan, type LangfuseTool, type LangfuseAgent } from "@langfuse/tracing";
 import type { AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
@@ -8,8 +9,12 @@ let provider: NodeTracerProvider | undefined;
 // 只在服务启动时启用；独立脚本和未配置密钥的本地开发不发送数据。
 export function initTracing() {
   if (!process.env.LANGFUSE_PUBLIC_KEY || !process.env.LANGFUSE_SECRET_KEY) return;
-  provider = new NodeTracerProvider({ spanProcessors: [new LangfuseSpanProcessor({ mediaUploadEnabled: true })] });
+  const environment = process.env.LANGFUSE_TRACING_ENVIRONMENT || "development";
+  const release = process.env.LANGFUSE_RELEASE || JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+  const processor = new LangfuseSpanProcessor({ mediaUploadEnabled: true, environment, release });
+  provider = new NodeTracerProvider({ spanProcessors: [processor] });
   provider.register();
+  console.log(`Langfuse 已启用：${environment} · ${release}`);
 }
 export async function shutdownTracing() {
   await provider?.forceFlush();
@@ -27,8 +32,10 @@ export function createTraceTurnState(): TraceTurnState {
   return { generationStarted: false };
 }
 
+const businessTags = { "chat.turn": "chat", "video.analyze": "analysis", "video.translate": "translation" };
+
 export function traceRun<T>(
-  name: string,
+  name: keyof typeof businessTags,
   input: unknown,
   ids: { videoId?: string | null; sessionId?: string; userId?: string; metadata?: Record<string, unknown> },
   run: () => Promise<T>,
@@ -36,7 +43,7 @@ export function traceRun<T>(
   if (!provider) return run();
   // 固定带上 videoId，再合并调用方补充的字段（route/model 等）。
   const metadata = { ...(ids.videoId ? { videoId: ids.videoId } : {}), ...(ids.metadata ?? {}) };
-  return propagateAttributes({ traceName: name, userId: ids.userId, sessionId: ids.sessionId, metadata }, () =>
+  return propagateAttributes({ traceName: name, tags: [businessTags[name]], userId: ids.userId, sessionId: ids.sessionId, metadata }, () =>
     step(name, input, run, "agent"));
 }
 
@@ -88,10 +95,13 @@ export function traceStep<T>(name: string, input: unknown, run: () => Promise<T>
 export function tracedTools(tools: AgentTool[], state?: TraceTurnState): AgentTool[] {
   if (!provider) return tools;
   return tools.map(tool => ({ ...tool, execute: async (...args) => {
+    // 仅在工具实际执行时加标签，避免把所有支持看图的问答都算成视觉请求。
+    const vision = tool.name === "inspect_video" || tool.name === "inspect_faces";
     // 若在某个回合内，工具挂到该回合 chain 下；否则退回 agent 上下文。
     // 仅日志使用 data URI；模型仍收到 pi 原生的图片块。
-    return step(tool.name, { toolCallId: args[0], arguments: args[1] }, () => tool.execute(...args), "tool", raw => ({ ...raw,
+    const execute = () => step(tool.name, { toolCallId: args[0], arguments: args[1] }, () => tool.execute(...args), "tool", raw => ({ ...raw,
       content: raw.content.map(block => block.type === "image" ? { type: "image_url", image_url: { url: `data:${block.mimeType};base64,${block.data}` } } : block) }), state?.currentTurn);
+    return vision ? propagateAttributes({ tags: ["vision"] }, execute) : execute();
   } }));
 }
 

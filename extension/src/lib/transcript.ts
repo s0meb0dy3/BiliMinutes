@@ -1,19 +1,21 @@
 // 段落化：存储是句子级 cue，展示时按「说话人轮次」分段，同一个人较长的发言再按约 250 字合并（整句不切）。
-const charCount = (text) => Array.from(text).length;
+import type { Cue } from '../types';
+const charCount = (text: string) => Array.from(text).length;
 
-function speakerTurns(cues) {
-  const turns = [];
+function speakerTurns(cues: Cue[]) {
+  const turns: Cue[][] = [];
   for (const cue of cues) {
-    if (!turns.length || turns.at(-1)[0].speakerId !== cue.speakerId) turns.push([]);
-    turns.at(-1).push(cue);
+    const last = turns.at(-1);
+    if (last && last[0].speakerId === cue.speakerId) last.push(cue);
+    else turns.push([cue]);
   }
   return turns;
 }
 
-export function paragraphize(cues, { targetChars = 250 } = {}) {
-  const paragraphs = [];
+export function paragraphize(cues: Cue[], { targetChars = 250 } = {}) {
+  const paragraphs: { id: string; speakerId: string; startMs: number; endMs: number; cues: Cue[] }[] = [];
   for (const turn of speakerTurns(cues)) {
-    let group = [];
+    let group: Cue[] = [];
     let count = 0;
     let endMs = 0;
     const flush = () => {
@@ -43,7 +45,7 @@ export function paragraphize(cues, { targetChars = 250 } = {}) {
 }
 
 // 播放到 timeMs 时命中的句子 id；在句子之间的空隙返回 null（不 highlighted）
-export function activeCueAt(cues, timeMs) {
+export function activeCueAt(cues: Cue[], timeMs: number) {
   let low = 0;
   let high = cues.length - 1;
   let candidate = -1;

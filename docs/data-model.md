@@ -209,7 +209,7 @@ erDiagram
 
 ```
 videos(source_key)             -- unique，去重
-conversations(user_id)         -- 列某用户的会话
+conversations(user_id,video_id) -- unique，同一用户每个视频一个会话
 conversations(video_id)        -- 列某视频下的会话
 messages(conversation_id)      -- 读某会话的消息
 transcripts(video_id)          -- unique，一对一
