@@ -6,6 +6,7 @@
     "dev": "node scripts/dev.mjs start",
     "stop": "node scripts/dev.mjs stop",
     "test": "npm --prefix agent test && npm --prefix agent run typecheck && npm --prefix agent run test:ui",
+    "test:db": "node agent/scripts/database.test.mjs",
     "test:e2e": "npm --prefix agent run test:e2e",
     "release": "sh scripts/package-extension.sh"
   }

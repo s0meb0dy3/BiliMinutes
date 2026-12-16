@@ -145,6 +145,24 @@ ASR_MODEL=bailian:qwen-audio-3.1-asr-flash-filetrans
 
 环境只用于筛选，不隔离项目成员权限或用量。开启追踪后，会话内容、逐字稿和视频画面可能上传至云端。没有启用追踪的需求时，删除对应环境的观测密钥后重启。
 
+## 持续集成（CI）
+
+向 `main` 发起或更新 PR、推送到 `main` 时，GitHub Actions 会执行两组检查。在 PR 的 **Checks** 页展开失败的步骤即可查看日志。工作流进入默认分支后，也可以在 **Actions → Bili Minutes CI → Run workflow** 手动运行。
+
+- **类型、回归与插件打包**：按锁文件安装依赖，在 Chromium 中加载扩展、模拟后端响应，再构建并校验正式版 ZIP。
+- **后端镜像与数据库升级**：在临时 PostgreSQL 17 中还原旧库，验证缺字段时健康检查返回 503、升级后返回 200，重复迁移后消息顺序、账号隔离和原总结不变；最后构建后端镜像。
+
+本地复跑（Node.js 24、Docker，首次运行先执行 `npm run setup`）：
+
+```bash
+npm test
+npm run release
+npm run test:db
+docker build --tag bili-minutes:ci ./agent
+```
+
+CI 不使用模型密钥，不连接开发库或生产库，也不发布插件或部署服务。如果 Docker 在读取 `node:24-slim` 元数据时超时，先检查镜像源连通性。真实视频、登录与付费模型仍按下节手动验证。
+
 ## 回归测试
 
 完成首次配置后在仓库根目录执行。E2E 和人工测试可同时运行；二者使用同一组测试模型密钥，**真实分析会产生费用**。
