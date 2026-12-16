@@ -1,6 +1,6 @@
 // Drizzle 表结构定义（唯一真相）。改这里 → db:generate 生成迁移 → db:migrate 执行。
 import {
-  pgTable, uuid, text, timestamp, jsonb, bigint, bigserial, index,
+  pgTable, uuid, text, timestamp, jsonb, bigint, bigserial, index, uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 // 用户
@@ -11,16 +11,17 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// 视频分析（全局共享，按 source_key 去重；MVP2 新增）
+// 同一个 BV:CID 只保存一份视频资料，账号归属只记在会话上。
 export const videos = pgTable("videos", {
   id: uuid("id").primaryKey().defaultRandom(),
-  sourceKey: text("source_key").notNull().unique(), // 单P: `${bvid}:${cid}`
+  sourceKey: text("source_key").notNull().unique(),
   sourceUrl: text("source_url"),
   context: jsonb("context"),                        // 页面桥结构 {bvid,cid,part,title,owner,...}
   title: text("title"),
   status: text("status"),                           // awaiting_audio / audio_ready / transcribing / ready / failed
   error: text("error"),
   summary: text("summary"),                         // 中文摘要（Agent update_summary 写入）
+  chapters: jsonb("chapters").$type<{ title: string; cueId: string }[]>(), // 章节起点引用逐字稿，不保存模型生成的时间
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -33,7 +34,7 @@ export const conversations = pgTable("conversations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  index("idx_conversations_user_id").on(t.userId),
+  uniqueIndex("unique_user_video").on(t.userId, t.videoId),
   index("idx_conversations_video_id").on(t.videoId),
 ]);
 

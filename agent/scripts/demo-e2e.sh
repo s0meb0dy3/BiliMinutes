@@ -18,22 +18,18 @@ TOKEN=$(curl -sS -X POST "$BASE/auth/register" -H 'Content-Type: application/jso
 AUTH="Authorization: Bearer $TOKEN"
 
 echo "== 1. POST /videos =="
-VRESP=$(curl -sS -X POST "$BASE/videos" -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"sourceUrl":"https://www.bilibili.com/video/BV1mRsh6AETT","context":{"bvid":"BV1mRsh6AETT","cid":"43738988856","part":1,"title":"夫妻俩不能表现的太亲密","key":"demo:1"}}')
+VRESP=$(curl -sS -X POST "$BASE/videos" -H "$AUTH" -H 'X-Bili-Api: 2' -H 'Content-Type: application/json' \
+  -d '{"sourceUrl":"https://www.bilibili.com/video/BV1mRsh6AETT","context":{"bvid":"BV1mRsh6AETT","cid":"43738988856","part":1,"title":"夫妻俩不能表现的太亲密","key":"BV1mRsh6AETT:43738988856"}}')
 VID=$(printf '%s' "$VRESP" | jget 'd["video"]["id"]')
 echo "   videoId=$VID"
 
-HAS=$(curl -sS "$BASE/videos/$VID" -H "$AUTH" | jget 'd["video"]["hasTranscript"]')
-if [ "$HAS" = "False" ] || [ "$HAS" = "false" ]; then
-  echo "== 2. 上传音频（$(basename "$AUDIO")）=="
-  curl -sS -X POST "$BASE/videos/$VID/audio" -H "$AUTH" -H 'Content-Type: audio/mp4' --data-binary @"$AUDIO"; echo
-else
-  echo "== 2. 该视频已有逐字稿，跳过上传 =="
-fi
-
-echo "== 3. 生成或复用共享分析（命令行没有播放器，不提供头像）=="
-curl -fsSN -X POST "$BASE/videos/$VID/analyze" -H "$AUTH" | while IFS= read -r line; do
+echo "== 2. 生成或复用共享分析（命令行没有播放器，不提供头像）=="
+curl -fsSN -X POST "$BASE/videos/$VID/analyze" -H "$AUTH" -H 'X-Bili-Api: 2' | while IFS= read -r line; do
   case "$line" in
+    *'"need_audio"'*)
+      rid=$(printf '%s' "${line#data: }" | jget 'd["requestId"]')
+      curl -fsS -X POST "$BASE/videos/$VID/audio" -H "$AUTH" -H "X-Media-Request: $rid" -H 'Content-Type: audio/mp4' --data-binary @"$AUDIO" ;;
+
     *'"capture_faces"'*) rid=$(printf '%s' "${line#data: }" | jget 'd["requestId"]'); curl -fsS -X POST "$BASE/videos/$VID/faces" -H "$AUTH" -H 'Content-Type: application/json' -d "{\"requestId\":\"$rid\",\"error\":\"没有播放器\"}" >/dev/null ;;
     *'"type":"error"'*) echo "$line" >&2; exit 1 ;;
   esac
@@ -46,7 +42,7 @@ CONV=$(curl -sS -X POST "$BASE/conversations" -H "$AUTH" -H 'Content-Type: appli
 echo "   conversationId=$CONV"
 
 echo "== 4. /chat 私人问答 =="
-curl -sN --max-time 240 -X POST "$BASE/chat" -H "$AUTH" -H 'Content-Type: application/json' \
+curl -sN --max-time 240 -X POST "$BASE/chat" -H "$AUTH" -H 'X-Bili-Api: 2' -H 'Content-Type: application/json' \
   -d "{\"conversationId\":\"$CONV\",\"text\":\"请总结这个视频讲了什么，并保存摘要。\"}" \
   | python3 -u -c '
 import sys, json

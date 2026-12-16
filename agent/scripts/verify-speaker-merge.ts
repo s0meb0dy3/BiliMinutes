@@ -2,8 +2,10 @@
 import { eq } from "drizzle-orm";
 import { db } from "../src/db/index.ts";
 import { videos, transcripts } from "../src/db/schema.ts";
-import { createChatTools, createAnalysisTools } from "../src/tools.ts";
-import { publishAnalysis, analyzeVideo, analysisStatus } from "../src/analysis.ts";
+import { createChatTools } from "../src/chat/tools.ts";
+import { createAnalysisTools } from "../src/analysis/tools.ts";
+import { analyzeVideo, analysisStatus } from "../src/analysis/pipeline.ts";
+import { publishAnalysis } from "../src/analysis/publish.ts";
 import assert from "node:assert/strict";
 
 const key = `TEST:MERGE:${Date.now()}`;
@@ -14,7 +16,7 @@ const cues = [
 ];
 await db.insert(transcripts).values({ videoId: v.id, cues: cues as any, fullText: "ab" });
 
-assert.deepEqual(createChatTools(v.id, async () => {}).map((tool) => tool.name), ["transcribe", "get_video_info"]);
+assert.deepEqual(createChatTools(v.id, async () => false).map((tool) => tool.name), ["search_transcript", "read_transcript", "transcribe", "get_video_info"]);
 const draft = { summary: "", labels: {}, speakerIds: ["0", "1"], avatars: new Map() };
 const tool = createAnalysisTools(v.id, draft, async () => ({ status: "unavailable" })).find((t) => t.name === "update_speaker")!;
 await Promise.all([
@@ -27,8 +29,8 @@ assert.equal(unpublished.speakers, null);
 draft.summary = "测试摘要";
 await publishAnalysis(v.id, draft);
 // 旧结果直接复用；并发请求共享 Promise，不需要音频、模型或浏览器。
-const cached = analyzeVideo(v.id, key, () => assert.fail("不应请求媒体"));
-assert.equal(analyzeVideo(v.id, key, () => assert.fail()), cached);
+const cached = analyzeVideo(v.id, key);
+assert.equal(analyzeVideo(v.id, key), cached);
 await cached;
 assert.equal(analysisStatus(v.id, draft.summary), "ready");
 const [t] = await db.select().from(transcripts).where(eq(transcripts.videoId, v.id));

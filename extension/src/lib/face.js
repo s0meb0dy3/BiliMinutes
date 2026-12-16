@@ -1,10 +1,10 @@
 // 在侧栏本地跑 MediaPipe 人脸检测：对采样帧检测人脸、裁 128×128 头像、在整图上画框+编号。
 // 只在扩展里做图像处理，服务端不引任何图像库。
-const vendorUrl = (file) => new URL(`../../vendor/mediapipe/${file}`, import.meta.url).href;
+const vendorUrl = (file) => chrome.runtime.getURL(`vendor/mediapipe/${file}`);
 
 let detectorPromise;
 function loadDetector() {
-  detectorPromise ??= import("../../vendor/mediapipe/vision_bundle.mjs")
+  detectorPromise ??= import(/* @vite-ignore */ vendorUrl("vision_bundle.mjs"))
     .then(({ FaceDetector }) =>
       FaceDetector.createFromOptions(
         {
