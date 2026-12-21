@@ -18,28 +18,31 @@ export async function uploadAudio({ videoId, videoKey, requestId }: MediaRequest
   }
 }
 
-export async function captureFaces(request: MediaRequest & { startMs: number; endMs: number }, tabId: number, signal: AbortSignal) {
+// 一次采集只回调一次。请求过期或网络中断时，由服务端结束这一步，不打断回答流。
+async function sendCapture(path: string, requestId: string, signal: AbortSignal, capture: () => Promise<unknown[]>) {
+  const body = await capture().then(frames => ({ requestId, frames }), error => ({ requestId, error: String(error) }));
+  if (signal.aborted) return;
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+  await apiJson(path, { method: 'POST', body, signal: deadline }).catch(() => {});
+}
+
+export async function captureFaces(request: MediaRequest & { startMs: number; endMs: number; batch: number }, tabId: number, signal: AbortSignal) {
   const { videoId, videoKey, requestId, startMs, endMs } = request;
-  const path = `/videos/${videoId}/faces`;
-  try {
+  return sendCapture(`/videos/${videoId}/faces`, requestId, signal, async () => {
     const { detectAndCrop } = await import('../lib/face.js');
     const times = [];
     for (let ms = startMs; ms <= endMs && times.length < 21; ms += 1000) times.push(ms);
     const frames = await captureFrames(tabId, videoKey, times, 640);
-    const result = await detectAndCrop(frames);
-    await apiJson(path, { method: 'POST', body: { requestId, frames: result.frames }, signal });
-  } catch (error) {
-    if (!signal.aborted) await apiJson(path, { method: 'POST', body: { requestId, error: String(error) }, signal });
-  }
+    return (await detectAndCrop(frames, request.batch)).frames;
+  });
 }
 
 // 聊天只使用提问时的标签页。大图用于本轮模型理解，历史只保存预览图。
 export async function captureVideo(request: MediaRequest & { times: number[] }, tabId: number, signal: AbortSignal) {
   const { videoId, videoKey, requestId, times } = request;
-  const path = `/videos/${videoId}/frames`;
-  try {
+  return sendCapture(`/videos/${videoId}/frames`, requestId, signal, async () => {
     const captured: { timeMs: number; dataUrl: string }[] = await captureFrames(tabId, videoKey, times, 1280);
-    const frames = await Promise.all(captured.map(async ({ timeMs, dataUrl }) => {
+    return Promise.all(captured.map(async ({ timeMs, dataUrl }) => {
       const image = new Image();
       image.src = dataUrl;
       await image.decode();
@@ -50,8 +53,5 @@ export async function captureVideo(request: MediaRequest & { times: number[] }, 
       canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
       return { timeMs, image: dataUrl.split(',')[1], preview: canvas.toDataURL('image/jpeg', 0.75).split(',')[1] };
     }));
-    await apiJson(path, { method: 'POST', body: { requestId, frames }, signal });
-  } catch (error) {
-    if (!signal.aborted) await apiJson(path, { method: 'POST', body: { requestId, error: String(error) }, signal });
-  }
+  });
 }

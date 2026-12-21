@@ -14,7 +14,7 @@ const disconnect = connectMedia({ userId: "user", videoId: "video", videoKey: "t
     claimRequest(requestId, "user", "video", "capture_faces")!({ status: "ok", frames: [] });
   },
 });
-const range = { startMs: 0, endMs: 1000 };
+const range = { startMs: 0, endMs: 1000, batch: 1 };
 const ok = await requestFaces("video", range);
 assert.equal(ok.status, "ok");
 disconnect();
@@ -54,7 +54,7 @@ console.log("inspect content types:", ins.content.map((b: any) => b.type));
 console.log("inspect text:", ins.content[0].text.replace(/\n/g, " | "));
 
 // 5) 选头像 → 写盘 + files
-console.log("avatar:", (await byName("update_speaker").execute("t4", { speakerId: "1", candidateId: "c1" } as any)).content[0].text);
+console.log("avatar:", (await byName("update_speaker").execute("t4", { speakerId: "1", candidateId: "1-c1" } as any)).content[0].text);
 assert.equal((await db.select().from(files).where(eq(files.videoId, v.id))).length, 0);
 await publishAnalysis(v.id, draft);
 const fsRows = await db.select().from(files).where(eq(files.videoId, v.id));
@@ -62,7 +62,7 @@ assert.equal(fsRows.length, 1);
 console.log("files:", fsRows.map((f) => ({ kind: f.kind, label: f.label, size: f.size })));
 
 await assert.rejects(byName("update_speaker").execute("t5", { speakerId: "0", candidateId: "c9" }), /已展示/);
-await assert.rejects(byName("update_speaker").execute("t6", { speakerId: "0", candidateId: "c1" }), /不能分给两位/);
+await assert.rejects(byName("update_speaker").execute("t6", { speakerId: "0", candidateId: "1-c1" }), /不能分给两位/);
 await assert.rejects(byName("inspect_faces").execute("t7", { startMs: 0, endMs: 30000 }), /区间/);
 
 // 6) 移除头像

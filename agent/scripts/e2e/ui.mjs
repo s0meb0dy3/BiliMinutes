@@ -292,6 +292,62 @@ try {
     }
   }
   console.log('通过：180 句双语保位，转写和总结四种宽度无横向溢出');
+
+  // 模拟 B 站页面的播放进度和采帧输出，缩略图制作与回传仍走真实扩展代码。
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.reload();
+  await page.click('#tab-chat');
+  await page.evaluate(() => {
+    chrome.tabs.query = async () => [{ id: 42, url: 'https://www.bilibili.com/video/BVdemo/' }];
+    chrome.scripting.executeScript = async ({ args }) => {
+      if (!args) return [{ result: { key: 'BVdemo:2', title: '测试' } }];
+      if (args.length === 1) return [{ result: { timeMs: 5000, paused: true } }];
+      const dataUrl = document.createElement('canvas').toDataURL('image/jpeg');
+      return [{ result: { frames: [{ timeMs: 5000, dataUrl }] } }];
+    };
+  });
+  await page.waitForSelector('.playback-context', { timeout: 5000 });
+  const callbacks = [];
+  await page.route('**/videos/video/frames', route => {
+    callbacks.push(route.request().postDataJSON());
+    return route.fulfill({ status: 403, json: { error: { message: '媒体请求已结束' } } });
+  });
+  const events = [
+    { type: 'capture_video', requestId: crypto.randomUUID(), videoId: 'video', videoKey: 'BVdemo:2', times: [5000] },
+    { type: 'text', text: '采帧超时后仍可阅读' }, { type: 'done' },
+  ];
+  await page.route('**/chat', route => route.fulfill({
+    contentType: 'text/event-stream', body: events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
+  }), { times: 1 });
+  await page.fill('.chat-input', '现在画面上有什么？');
+  await page.click('.chat-send');
+  await page.getByText('采帧超时后仍可阅读').waitFor({ timeout: 5000 });
+  assert.equal(callbacks.length, 1);
+  assert.equal(callbacks[0].requestId, events[0].requestId);
+  assert.equal(callbacks[0].frames[0].timeMs, 5000);
+  assert.equal(await page.locator('.msg.error').count(), 0);
+  console.log('通过：过期采帧只回调一次，403 不打断后续回答');
+
+  // 两个侧栏共享真实的扩展存储，验证退出和换号都不需要刷新。
+  const peer = await context.newPage();
+  await peer.goto(new URL('sidepanel.html', worker.url()).href);
+  await peer.locator('.msg.me').first().waitFor({ timeout: 5000 });
+  await page.click('#logout');
+  for (const panel of [page, peer]) {
+    await panel.waitForSelector('#auth-form', { timeout: 5000 });
+    assert.equal(await panel.locator('.msg').count(), 0);
+  }
+  responses['/auth/login'] = { token: 'test-two' };
+  responses['/auth/me'] = { user: { id: 'two', email: 'two@example.com' } };
+  responses['/conversations'] = { conversations: [] };
+  await peer.fill('#email', 'two@example.com');
+  await peer.fill('#password', 'test-password');
+  await peer.click('#auth-submit');
+  for (const panel of [page, peer]) {
+    await panel.waitForSelector('#me-email:text-is("two@example.com")', { timeout: 5000 });
+    assert.equal(await panel.locator('.msg').count(), 0);
+  }
+  console.log('通过：退出后两个侧栏都清空历史，换号后同步显示新账号');
 } finally {
   await context.close();
 }

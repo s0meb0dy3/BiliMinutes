@@ -2,11 +2,12 @@
 // 构建时固定地址，不允许页面参数改变令牌发送的目标。
 export const API_BASE = import.meta.env.VITE_API_BASE;
 
-const TOKEN_KEY = "vt_token";
+export const TOKEN_KEY = "vt_token";
 
 export async function getToken() {
   const v = await chrome.storage.local.get(TOKEN_KEY);
-  return v[TOKEN_KEY] ?? null;
+  const token = v[TOKEN_KEY];
+  return typeof token === 'string' ? token : null;
 }
 export async function setToken(token: string) {
   await chrome.storage.local.set({ [TOKEN_KEY]: token });
@@ -17,8 +18,11 @@ export async function clearToken() {
 
 export class Unauthorized extends Error {}
 
-function notifyUnauthorized() {
-  window.dispatchEvent(new CustomEvent("vt:unauthorized"));
+// 旧账号请求迟到的 401 不应清掉新登录的账号。
+async function checkSession(res: Response, token: string | null) {
+  if (res.status !== 401 || !token) return;
+  if (await getToken() === token) await clearToken();
+  throw new Unauthorized("登录已失效，请重新登录");
 }
 
 // 聊天和分析共用流格式，但各自消费不同的事件。
@@ -55,11 +59,7 @@ export async function apiFetch(path: string, { method = "GET", body, signal }: O
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   // 只有“已登录还 401”才当作登录失效（登录接口本身 401 是密码错）
-  if (res.status === 401 && token) {
-    await clearToken();
-    notifyUnauthorized();
-    throw new Unauthorized("登录已失效，请重新登录");
-  }
+  await checkSession(res, token);
   return res;
 }
 
@@ -80,11 +80,7 @@ export async function apiUpload(path: string, blob: Blob, contentType: string, r
     body: blob,
     headers: { "Content-Type": contentType, "X-Media-Request": requestId, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
-  if (res.status === 401 && token) {
-    await clearToken();
-    notifyUnauthorized();
-    throw new Unauthorized("登录已失效，请重新登录");
-  }
+  await checkSession(res, token);
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error?.message ?? `上传失败（HTTP ${res.status}）`);
   return data;

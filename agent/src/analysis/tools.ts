@@ -1,9 +1,9 @@
 // 分析工具仅修改本轮草稿，成功后由 publish 统一提交。
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { InspectFacesResult } from "../media/requests.ts";
+import type { FaceRange, InspectFacesResult } from "../media/requests.ts";
 import { fmtTime, videoInfoTool } from "../video/context.ts";
 
-type CaptureFaces = (range: { startMs: number; endMs: number }) => Promise<InspectFacesResult>;
+type CaptureFaces = (range: FaceRange) => Promise<InspectFacesResult>;
 
 export interface AnalysisDraft {
   summary: string;
@@ -16,6 +16,7 @@ export interface AnalysisDraft {
 
 export function createAnalysisTools(videoId: string, draft: AnalysisDraft, captureFaces: CaptureFaces): AgentTool[] {
   const candidateAvatars = new Map<string, string>(); // 只登记已展示的候选
+  let captureBatch = 0;
   const speakerFaces = new Map<string, string>(); // 同一个候选不能分给两人
   const updateSummary: AgentTool = {
     name: "update_summary",
@@ -120,7 +121,8 @@ export function createAnalysisTools(videoId: string, draft: AnalysisDraft, captu
     execute: async (_toolCallId, params) => {
       const { startMs, endMs } = params as { startMs: number; endMs: number };
       if (!(endMs > startMs) || endMs - startMs > 20_000) throw new Error("采帧区间必须为正且不超过 20 秒");
-      const r = await captureFaces({ startMs, endMs });
+      const batch = ++captureBatch;
+      const r = await captureFaces({ startMs, endMs, batch });
       const frames = (r?.frames ?? []).filter((f) => f.image && f.faces?.length);
       if (r?.status !== "ok" || !frames.length) {
         return { content: [{ type: "text", text: `未取到可用画面（${r?.reason ?? "no_faces"}）` }], details: { status: "unavailable" } };
@@ -129,8 +131,10 @@ export function createAnalysisTools(videoId: string, draft: AnalysisDraft, captu
       const content: any[] = [];
       frames.forEach((f, i) => {
         for (const face of f.faces) {
-          candidateAvatars.set(face.candidateId, face.avatar);
-          lines.push(`${face.candidateId}：第 ${i + 1} 张图（${fmtTime(f.timeMs)}）`);
+          // 侧栏换人后局部编号会从 c1 重新开始，批次由整次分析统一分配。
+          const id = batch + '-' + face.candidateId;
+          candidateAvatars.set(id, face.avatar);
+          lines.push(`${id}：第 ${i + 1} 张图（${fmtTime(f.timeMs)}）`);
         }
         content.push({ type: "image", data: f.image, mimeType: "image/jpeg" });
       });

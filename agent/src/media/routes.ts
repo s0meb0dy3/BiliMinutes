@@ -9,7 +9,7 @@ import { db } from "../db/index.ts";
 import { files, videos } from "../db/schema.ts";
 import { config } from "../config.ts";
 import { requireAuth } from "../middleware/auth.ts";
-import { claimRequest } from "./requests.ts";
+import { claimRequest, claimUpload } from "./requests.ts";
 
 const denied = { error: { message: "媒体请求无效或已结束" } };
 const callback = z.object({ requestId: z.uuid(), error: z.string().optional(),
@@ -20,26 +20,28 @@ export async function mediaRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>("/videos/:id/audio", { preHandler: requireAuth }, async (req, reply) => {
     const videoId = req.params.id;
     const requestId = String(req.headers["x-media-request"] ?? "");
-    const finish = claimRequest(requestId, req.userId!, videoId, "need_audio");
-    if (!finish) return reply.code(403).send(denied);
+    const upload = claimUpload(requestId, req.userId!, videoId);
+    if (!upload) return reply.code(403).send(denied);
     // 每次写入独立文件，收到完整音频后才允许转写任务读取。
     const path = join(videoId, `${requestId}.m4a`);
     const target = join(config.dataDir, path);
     try {
       await mkdir(join(config.dataDir, videoId), { recursive: true });
       const stream = createWriteStream(target);
-      await pipeline(req.body as NodeJS.ReadableStream, stream);
+      await pipeline(req.body as NodeJS.ReadableStream, stream, { signal: upload.signal });
       const size = stream.bytesWritten;
       if (!size) throw new Error("音频为空");
+      upload.beginCommit();
       await db.transaction(async tx => {
         await tx.insert(files).values({ videoId, kind: "audio", path, size });
         await tx.update(videos).set({ status: "audio_ready" }).where(eq(videos.id, videoId));
       });
-      finish({ status: "ok" });
+      upload.finish({ status: "ok" });
       return reply.code(202).send({ received: true, size });
     } catch (error) {
-      finish({ status: "unavailable" });
+      upload.finish({ status: "unavailable" });
       await rm(target, { force: true });
+      if (upload.signal.aborted && (error as Error).name === 'AbortError') return reply.code(408).send(denied);
       throw error;
     }
   });

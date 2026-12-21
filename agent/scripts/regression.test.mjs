@@ -47,7 +47,7 @@ test('长视频按关键词分页、时间和句号取证，不把整份稿送�
   await assert.rejects(call('read_transcript', { cueId: '999' }), /位置/);
   assert.deepEqual(await call('transcribe', {}), []);
 });
-import { connectMedia, claimRequest, requestFaces, requestAudio } from '../src/media/requests.ts';
+import { connectMedia, claimRequest, claimUpload, requestFaces, requestAudio } from '../src/media/requests.ts';
 import { visionTools } from '../src/chat/vision.ts';
 
 test('私人画面只能由提问连接提供，纯文本模型只读取进度', async () => {
@@ -126,8 +126,67 @@ test('媒体请求限定用户、视频和用途，断开后由另一连接接�
   assert.equal(await audio, true);
   second();
   const chat = connectMedia({ ...client, userId: 'chat', analysis: false });
-  assert.equal((await requestFaces('video', { startMs: 0, endMs: 20 })).status, 'unavailable');
+  assert.equal((await requestFaces('video', { startMs: 0, endMs: 20, batch: 1 })).status, 'unavailable');
   chat();
+});
+
+for (const cause of ['断开', '超时']) {
+  test('音频上传中途' + cause + '后允许接手，提交时不再换人', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const events = [];
+    const client = { videoId: 'upload', videoKey: 'key', analysis: true, send: event => events.push(event) };
+    const first = connectMedia({ ...client, userId: 'first' });
+    const second = connectMedia({ ...client, userId: 'second' });
+    context.after(first);
+    context.after(second);
+    const task = requestAudio('upload');
+    const { requestId } = events[0];
+    context.mock.timers.tick(60_000);
+    const upload = claimUpload(requestId, 'first', 'upload');
+    assert.equal(claimUpload(requestId, 'first', 'upload'), undefined);
+    // 上传开始后重新计时，不扣除等待浏览器准备音频的时间。
+    context.mock.timers.tick(299_999);
+    assert.equal(upload.signal.aborted, false);
+    if (cause === '断开') first();
+    else context.mock.timers.tick(1);
+    await Promise.resolve();
+    assert.equal(upload.signal.aborted, true);
+    assert.throws(() => upload.beginCommit(), { name: 'AbortError' });
+    assert.equal(claimUpload(requestId, 'first', 'upload'), undefined);
+    assert.equal(events.length, 2);
+    const next = claimUpload(events[1].requestId, 'second', 'upload');
+    next.beginCommit();
+    second();
+    assert.equal(next.signal.aborted, false);
+    next.finish({ status: 'ok' });
+    assert.equal(await task, true);
+  });
+}
+
+test('切换采帧连接后，同名候选仍能分别指向两位说话人', async context => {
+  const batches = [];
+  const join = userId => connectMedia({ userId, videoId: 'faces', videoKey: 'key', analysis: true,
+    send({ requestId, batch }) {
+      batches.push(batch);
+      claimRequest(requestId, userId, 'faces', 'capture_faces')({
+        status: 'ok', frames: [{ timeMs: 0, image: 'frame', faces: [{ candidateId: 'c1', avatar: userId }] }],
+      });
+    },
+  });
+  const first = join('first');
+  context.after(first);
+  context.after(join('second'));
+  const draft = { summary: '', speakerIds: ['0', '1'], labels: {}, avatars: new Map() };
+  const tools = createAnalysisTools('faces', draft, range => requestFaces('faces', range));
+  const call = (name, args) => tools.find(tool => tool.name === name).execute('test', args);
+  const inspect = () => call('inspect_faces', { startMs: 0, endMs: 1000 });
+  assert.match((await inspect()).content[0].text, /1-c1/);
+  first();
+  assert.match((await inspect()).content[0].text, /2-c1/);
+  assert.deepEqual(batches, [1, 2]);
+  await call('update_speaker', { speakerId: '0', candidateId: '1-c1' });
+  await call('update_speaker', { speakerId: '1', candidateId: '2-c1' });
+  assert.deepEqual([...draft.avatars], [['0', 'first'], ['1', 'second']]);
 });
 
 function setup() {

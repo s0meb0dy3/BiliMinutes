@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
-import { apiJson, setToken, getToken, clearToken, Unauthorized } from './api';
+import { apiJson, setToken, getToken, clearToken, TOKEN_KEY, Unauthorized } from './api';
 import type { User } from './types';
 import Workspace from './Workspace.vue';
 import Brand from './views/Brand.vue';
@@ -11,35 +11,44 @@ const register = ref(false);
 const error = ref('');
 const startupError = ref('');
 
-// 登录态失效时卸载整个工作区，同时释放该账号的轮询、流和头像资源。
-async function logout() {
-  await clearToken();
+// 所有窗口都以扩展存储为准，先卸载旧工作区，再恢复新用户。
+let revision = 0;
+function sessionChanged(changes: Record<string, chrome.storage.StorageChange>) {
+  if (!changes[TOKEN_KEY]) return;
+  revision++;
   user.value = undefined;
   register.value = false;
   error.value = '';
+  busy.value = false;
+  if (changes[TOKEN_KEY].newValue) void connect();
 }
 
 async function connect() {
+  const started = ++revision;
   busy.value = true;
   startupError.value = '';
   try {
     const health = await apiJson('/health', { signal: AbortSignal.timeout(8000) });
+    if (started !== revision) return;
     if (health.apiVersion !== 2) {
       startupError.value = '插件与后端版本不匹配，请更新后端或加载配套的插件。';
       return;
     }
-    if (await getToken()) user.value = (await apiJson('/auth/me')).user;
+    if (!await getToken() || started !== revision) return;
+    const data = await apiJson('/auth/me');
+    if (started === revision) user.value = data.user;
   } catch (reason) {
-    if (!(reason instanceof Unauthorized)) startupError.value = String(reason);
-  } finally { busy.value = false; }
+    if (started === revision && !(reason instanceof Unauthorized)) startupError.value = String(reason);
+  } finally { if (started === revision) busy.value = false; }
 }
 onMounted(() => {
-  window.addEventListener('vt:unauthorized', logout);
+  chrome.storage.local.onChanged.addListener(sessionChanged);
   void connect();
 });
-onUnmounted(() => window.removeEventListener('vt:unauthorized', logout));
+onUnmounted(() => chrome.storage.local.onChanged.removeListener(sessionChanged));
 
 async function submit(event: Event) {
+  const started = revision;
   const form = new FormData(event.target as HTMLFormElement);
   const email = String(form.get('email')).trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error.value = '请输入正确的邮箱';
@@ -50,16 +59,15 @@ async function submit(event: Event) {
     const result = await apiJson(register.value ? '/auth/register' : '/auth/login', {
       method: 'POST', body: { email, password: form.get('password') },
     });
-    await setToken(result.token);
-    user.value = result.user;
+    if (started === revision) await setToken(result.token);
   } catch (reason) {
-    error.value = (reason as Error).message;
-  } finally { busy.value = false; }
+    if (started === revision) error.value = (reason as Error).message;
+  } finally { if (started === revision) busy.value = false; }
 }
 </script>
 
 <template>
-  <Workspace v-if="user" :user="user" @logout="logout" />
+  <Workspace v-if="user" :key="user.id" :user="user" @logout="clearToken" />
   <section v-else id="auth" class="auth">
     <Brand />
     <div v-if="startupError" class="auth-body">
