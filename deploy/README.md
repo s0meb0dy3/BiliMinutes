@@ -54,6 +54,8 @@ SSE 和音频上传的 Nginx 配置示例见 `deploy/nginx/bili-minutes-api.conf
 正式打包在仓库根目录执行 `npm --prefix extension ci`、`npm run release`。自部署时改用
 `VITE_API_BASE=https://your-domain.com/api npm run release`。该命令只生成 `dist/extension` 和 ZIP，不会连接服务器部署。
 
+请使用 Node.js 24，将示例地址换成自己的 HTTPS API 地址。打开 `chrome://extensions`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择 `dist/extension`，而不是源码目录 `extension`。
+
 ## 上线顺序
 
 1. `npm test` → `npm run test:e2e` → 使用 DEV 插件人工验收，确认后再提交、推送。
