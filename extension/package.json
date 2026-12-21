@@ -1,0 +1,26 @@
+{
+  "name": "bili-minutes-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch --mode development",
+    "build:local": "vite build --mode development",
+    "build:e2e": "npm run typecheck && vite build --mode e2e",
+    "typecheck": "vue-tsc --noEmit",
+    "build": "npm run typecheck && vite build"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.91.0",
+    "vue": "^3.5.22"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.16",
+    "@types/chrome": "^0.1.32",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "rollup": "4.60.2",
+    "tailwindcss": "^4.1.16",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.0",
+    "vue-tsc": "^3.1.1"
+  }
+}

@@ -1,13 +1,13 @@
+name: bili-minutes-dev
 services:
   postgres:
     image: postgres:17
-    container_name: bili-minutes-postgres
     environment:
       POSTGRES_USER: bili_minutes
       POSTGRES_PASSWORD: bili_minutes
       POSTGRES_DB: bili_minutes
     ports:
-      - "127.0.0.1:5432:5432"   # 只绑本机，不对外
+      - "127.0.0.1:5433:5432"   # 独立 DEV 端口，不占用旧开发库
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

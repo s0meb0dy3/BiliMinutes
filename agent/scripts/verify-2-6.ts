@@ -2,19 +2,23 @@
 import { eq } from "drizzle-orm";
 import { db } from "../src/db/index.ts";
 import { videos, transcripts, files } from "../src/db/schema.ts";
-import { createAnalysisTools } from "../src/tools.ts";
-import { publishAnalysis } from "../src/analysis.ts";
+import { createAnalysisTools } from "../src/analysis/tools.ts";
+import { publishAnalysis } from "../src/analysis/publish.ts";
 import assert from "node:assert/strict";
-import { waitForFaces, resolveFaces } from "../src/face-broker.ts";
+import { connectMedia, requestFaces, claimRequest } from "../src/media/requests.ts";
 
-// 1) face-broker：正常回传 / 超时
-const ok = await waitForFaces("rid-1", () => {
-  setTimeout(() => resolveFaces("rid-1", { status: "ok", frames: [{ timeMs: 1000, image: "eA==", faces: [] }] }), 10);
-}, 2000);
+// 1) 只有收到请求的分析连接可以回传采帧结果。
+const disconnect = connectMedia({ userId: "user", videoId: "video", videoKey: "test", analysis: true,
+  send(event) {
+    const { requestId } = event as { requestId: string };
+    claimRequest(requestId, "user", "video", "capture_faces")!({ status: "ok", frames: [] });
+  },
+});
+const range = { startMs: 0, endMs: 1000, batch: 1 };
+const ok = await requestFaces("video", range);
 assert.equal(ok.status, "ok");
-
-const to = await waitForFaces("rid-2", () => {}, 50);
-assert.equal(to.reason, "timeout");
+disconnect();
+assert.equal((await requestFaces("video", range)).status, "unavailable");
 
 // 2) 造一个视频 + 逐字稿
 const key = `TEST:2-6:${Date.now()}`;
@@ -50,7 +54,7 @@ console.log("inspect content types:", ins.content.map((b: any) => b.type));
 console.log("inspect text:", ins.content[0].text.replace(/\n/g, " | "));
 
 // 5) 选头像 → 写盘 + files
-console.log("avatar:", (await byName("update_speaker").execute("t4", { speakerId: "1", candidateId: "c1" } as any)).content[0].text);
+console.log("avatar:", (await byName("update_speaker").execute("t4", { speakerId: "1", candidateId: "1-c1" } as any)).content[0].text);
 assert.equal((await db.select().from(files).where(eq(files.videoId, v.id))).length, 0);
 await publishAnalysis(v.id, draft);
 const fsRows = await db.select().from(files).where(eq(files.videoId, v.id));
@@ -58,7 +62,7 @@ assert.equal(fsRows.length, 1);
 console.log("files:", fsRows.map((f) => ({ kind: f.kind, label: f.label, size: f.size })));
 
 await assert.rejects(byName("update_speaker").execute("t5", { speakerId: "0", candidateId: "c9" }), /已展示/);
-await assert.rejects(byName("update_speaker").execute("t6", { speakerId: "0", candidateId: "c1" }), /不能分给两位/);
+await assert.rejects(byName("update_speaker").execute("t6", { speakerId: "0", candidateId: "1-c1" }), /不能分给两位/);
 await assert.rejects(byName("inspect_faces").execute("t7", { startMs: 0, endMs: 30000 }), /区间/);
 
 // 6) 移除头像

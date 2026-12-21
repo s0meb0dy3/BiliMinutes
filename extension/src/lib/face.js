@@ -1,10 +1,10 @@
 // 在侧栏本地跑 MediaPipe 人脸检测：对采样帧检测人脸、裁 128×128 头像、在整图上画框+编号。
 // 只在扩展里做图像处理，服务端不引任何图像库。
-const vendorUrl = (file) => new URL(`../../vendor/mediapipe/${file}`, import.meta.url).href;
+const vendorUrl = (file) => chrome.runtime.getURL(`vendor/mediapipe/${file}`);
 
 let detectorPromise;
 function loadDetector() {
-  detectorPromise ??= import("../../vendor/mediapipe/vision_bundle.mjs")
+  detectorPromise ??= import(/* @vite-ignore */ vendorUrl("vision_bundle.mjs"))
     .then(({ FaceDetector }) =>
       FaceDetector.createFromOptions(
         {
@@ -24,9 +24,6 @@ function loadDetector() {
     });
   return detectorPromise;
 }
-
-// 跨多次采帧全局递增，保证候选编号不重复
-let candidateSeq = 0;
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 
@@ -61,7 +58,7 @@ function cropAvatar(image, box, padding = 2.2) {
 }
 
 // 在整图上给每张脸画框 + 编号，返回 base64（无前缀）
-function annotate(image, faces) {
+function annotate(image, faces, batch) {
   const canvas = document.createElement("canvas");
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
@@ -78,7 +75,7 @@ function annotate(image, faces) {
     const ph = h * canvas.height;
     ctx.strokeStyle = "#4f9fd0";
     ctx.strokeRect(px, py, pw, ph);
-    const label = candidateId;
+    const label = batch + '-' + candidateId;
     const tw = ctx.measureText(label).width;
     const th = parseInt(ctx.font, 10);
     ctx.fillStyle = "rgba(79,159,208,0.9)";
@@ -90,7 +87,8 @@ function annotate(image, faces) {
 }
 
 // 输入 [{ timeMs, dataUrl }]，输出 { frames:[{ timeMs, image, faces:[{candidateId,box,score,avatar}] }] }
-export async function detectAndCrop(frames) {
+export async function detectAndCrop(frames, batch) {
+  let candidateSeq = 0;
   const detector = await loadDetector();
   const withFaces = [];
   for (const f of frames) {
@@ -135,7 +133,7 @@ export async function detectAndCrop(frames) {
       faces.push({ candidateId, box: face.box, score: face.score, avatar });
     }
     if (!faces.length) continue;
-    out.push({ timeMs: frame.timeMs, image: annotate(frame.image, faces), faces });
+    out.push({ timeMs: frame.timeMs, image: annotate(frame.image, faces, batch), faces });
   }
   return { frames: out };
 }

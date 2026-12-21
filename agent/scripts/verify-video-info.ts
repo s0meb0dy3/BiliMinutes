@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../src/db/index.ts";
 import { videos } from "../src/db/schema.ts";
-import { videoInfoTool } from "../src/tools.ts";
+import { videoInfoTool } from "../src/video/context.ts";
 
 const key1 = `TEST:INFO:${Date.now()}`;
 const [v1] = await db.insert(videos).values({

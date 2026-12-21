@@ -2,13 +2,13 @@
 const AVATAR_SIZE = 128;
 
 export function initialAvatar(label, seed = label) {
-  const colors = ["#7249df", "#8b5cf6", "#9466fa", "#7c3aed", "#9d5bd2", "#6d4aff", "#b06fd0"];
+  const colors = ["#7249df", "#257977", "#98602f", "#505bb4", "#9c5077", "#476a9b", "#805491"];
   let hash = 0;
   for (const char of String(seed ?? "")) hash = (hash * 31 + char.codePointAt(0)) % 997;
   const numeric = Number(seed);
   const color = colors[(Number.isInteger(numeric) ? numeric : hash) % colors.length];
   const text = String(label ?? "").trim() || "?";
-  const fontSize = text.length >= 3 ? 64 : text.length === 2 ? 88 : 112;
+  const fontSize = text.length >= 3 ? 52 : text.length === 2 ? 62 : 72;
   const center = AVATAR_SIZE / 2;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${AVATAR_SIZE}" height="${AVATAR_SIZE}">` +

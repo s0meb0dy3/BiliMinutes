@@ -5,93 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#fcfbfe">
   <title>Bili Minutes</title>
-  <link rel="stylesheet" href="styles/tokens.css">
-  <link rel="stylesheet" href="styles/base.css">
-  <link rel="stylesheet" href="styles/auth.css">
-  <link rel="stylesheet" href="styles/app.css">
 </head>
 <body>
-  <!-- 未登录：登录 / 注册 -->
-  <section id="auth" class="auth">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 10v4m4-9v13m5-17v22m5-17v12m4-9v5"/></svg>
-      </span>
-      <span class="brand-name">Bili Minutes</span>
-    </div>
-
-    <div class="auth-body">
-      <h1 id="auth-title">登录</h1>
-      <p class="auth-sub">登录后开始分析视频</p>
-
-      <form id="auth-form" novalidate>
-        <label class="field">
-          <span>邮箱</span>
-          <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required>
-        </label>
-        <label class="field">
-          <span>密码</span>
-          <input id="password" type="password" autocomplete="current-password" placeholder="至少 8 位" minlength="8" required>
-        </label>
-        <button id="auth-submit" class="btn-primary" type="submit">登录</button>
-        <p id="auth-error" class="form-error" role="alert" hidden></p>
-      </form>
-
-      <button id="auth-switch" class="link-btn" type="button">还没有账号？去注册</button>
-    </div>
-  </section>
-
-  <!-- 已登录：主界面（左栏 + 右栏） -->
-  <section id="app" class="app" hidden>
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-head">
-        <div class="brand brand-sm">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 10v4m4-9v13m5-17v22m5-17v12m4-9v5"/></svg>
-          </span>
-          <span class="brand-name">Bili Minutes</span>
-        </div>
-        <button id="sidebar-collapse" class="sidebar-toggle" type="button" title="收起侧栏" aria-label="收起侧栏" aria-controls="sidebar" aria-expanded="true">‹</button>
-      </div>
-      <button id="new-chat" class="new-chat" type="button">＋ 新视频</button>
-      <nav id="conv-list" class="conv-list" aria-label="会话列表"></nav>
-      <div class="user-row">
-        <span id="me-avatar" class="avatar" aria-hidden="true"></span>
-        <span id="me-email" class="user-email"></span>
-        <button id="logout" class="logout-icon" type="button" title="退出登录" aria-label="退出登录">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v9"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>
-        </button>
-      </div>
-    </aside>
-    <button id="sidebar-expand" class="sidebar-expand" type="button" title="展开侧栏" aria-label="展开侧栏" aria-controls="sidebar" aria-expanded="false" hidden>☰</button>
-    <main class="right">
-      <div id="right-tabs" class="right-tabs" hidden>
-        <div class="segmented" role="tablist">
-          <button id="tab-chat" class="seg active" type="button">聊天</button>
-          <button id="tab-summary" class="seg" type="button">总结</button>
-          <button id="tab-transcript" class="seg" type="button">转写</button>
-        </div>
-        <div id="tab-actions" class="tab-actions">
-          <div id="summary-actions" class="tab-action-group" hidden></div>
-          <div id="transcript-actions" class="tab-action-group" hidden></div>
-        </div>
-      </div>
-      <div id="right-body" class="right-body">
-        <div id="job-progress" class="job-progress" hidden></div>
-        <div id="reader-notice" class="reader-notice" hidden>
-          <span class="reader-notice-icon" aria-hidden="true">⚠</span>
-          <span id="reader-notice-text" class="reader-notice-text"></span>
-          <button id="reader-notice-open" class="notice-btn" type="button">打开原视频</button>
-        </div>
-        <div id="draft-host" class="view-host"></div>
-        <div id="chat-host" class="view-host"></div>
-        <div id="summary-host" class="view-host" hidden></div>
-        <div id="transcript-host" class="view-host" hidden></div>
-      </div>
-    </main>
-    <div id="toast" class="toast" role="status" hidden></div>
-  </section>
-
-  <script type="module" src="src/main.js"></script>
+  <div id="root" class="h-full"></div>
+  <script type="module" src="src/main.ts"></script>
 </body>
 </html>

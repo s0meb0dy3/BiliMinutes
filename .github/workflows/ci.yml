@@ -1,0 +1,64 @@
+name: Bili Minutes CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一 PR 推送新提交后，取消旧版本的检查。
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: 类型、回归与插件打包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            agent/package-lock.json
+            extension/package-lock.json
+      - name: 按锁文件安装依赖
+        run: |
+          npm --prefix agent ci
+          npm --prefix extension ci
+      - name: 安装 Chromium 及 Linux 依赖
+        run: npm --prefix agent exec -- playwright-core install --with-deps chromium
+      - name: 单元测试、前后端类型与扩展界面回归
+        run: npm test
+      - name: 构建正式版插件并校验压缩包
+        run: |
+          npm run release
+          unzip -tq dist/bili-minutes-extension-v*.zip
+
+  backend:
+    name: 后端镜像与数据库升级
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: agent/package-lock.json
+      - run: npm --prefix agent ci
+      - name: 用临时 PostgreSQL 验证迁移和健康检查
+        run: npm run test:db
+      - name: 构建后端镜像（不推送）
+        run: docker build --tag bili-minutes:ci ./agent

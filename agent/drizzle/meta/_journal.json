@@ -22,6 +22,20 @@
       "when": 1796025543725,
       "tag": "0002_rainy_scorpion",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797226190290,
+      "tag": "0003_unique_user_video",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797228104309,
+      "tag": "0004_video_chapters",
+      "breakpoints": true
     }
   ]
 }
