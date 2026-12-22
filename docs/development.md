@@ -12,7 +12,7 @@
 | 自动化回归 | `dist/extension-e2e` | `127.0.0.1:3101` | 独立临时数据库，结束后销毁 |
 | 正式发布 | `dist/extension` | 默认 `https://minutes.peteryao.cn/api` | 线上数据库 |
 
-首次配置（macOS/Linux，Node.js 24、Docker Compose、Chrome）：
+首次配置（macOS/Linux，Node.js 24、Docker Compose 2.24 或更新版本、Chrome）：
 
 ```bash
 npm run setup
@@ -23,7 +23,21 @@ chmod 600 ~/.config/bili-minutes/dev.env
 
 在 `~/.config/bili-minutes/dev.env` 填写测试用 `DEEPSEEK_API_KEY`、`BAILIAN_API_KEY`，并用 `openssl rand -hex 32` 的输出设置独立的 `JWT_SECRET`。不要把密钥写进扩展或 `VITE_*`。生产 Docker 的 `.env` 由部署者另行配置。
 
-启动 Docker 后，在仓库根目录执行 `npm run dev`。第一次到 `chrome://extensions` 加载 `dist/extension-local`，注册本地账号。后端代码变更自动重启，前端构建后在 Chrome 点扩展的重新加载按钮。日志在 `artifacts/dev/`。`npm run stop` 停止本地服务和监听，保留数据；修改密钥后执行 `npm run stop && npm run dev`。
+启动 Docker 后，在仓库根目录执行 `npm run dev`。第一次到 `chrome://extensions` 加载 `dist/extension-local`，注册本地账号。后端在容器内监听源码，Vite 在本机构建扩展。前端改动后在 Chrome 点扩展的重新加载按钮。
+
+- 三套环境共用 `compose.base.yaml`、Node 24 镜像构建和启动迁移。DEV、E2E 由脚本指定独立项目和覆盖文件，不读取仓库根目录的生产配置。生产仍使用 `docker-compose.yml`。
+- `npm run stop` 停止 DEV 并保留数据库和 `artifacts/dev/data/` 下的媒体。更改依赖、迁移或密钥后执行 `npm run stop && npm run dev`。
+- 后端日志用 `docker logs -f bili-minutes-dev-app-1` 查看，扩展构建日志在 `artifacts/dev/vite.log`。首次构建需要下载基础镜像和 npm 依赖。
+
+如果容器无法直连模型服务，可在本机创建可选的 `~/.config/bili-minutes/docker.env`，仅供 DEV 和 E2E 后端读取。例如 Docker Desktop 通过宿主机的 7890 端口访问 HTTPS 代理：
+
+```dotenv
+NODE_USE_ENV_PROXY=1
+HTTPS_PROXY=http://host.docker.internal:7890
+NO_PROXY=localhost,127.0.0.1,postgres,app
+```
+
+只使用可信代理。代理端口变化时修改这个文件，不再需要时移除它，再重启 DEV。此配置不影响生产、镜像拉取或构建。运行 `node --test scripts/compose.test.mjs` 可用临时配置检查三套环境的隔离，不需要密钥。
 
 ## 切换视频与恢复
 
@@ -108,7 +122,7 @@ node --env-file="$HOME/.config/bili-minutes/dev.env" agent/scripts/e2e/asr.mjs -
 
 脚本启动临时 PostgreSQL 和本地后端，用两个独立 Chromium 配置加载仓库扩展，在原生侧栏注册账号并分析[同一段公开视频](https://www.bilibili.com/video/BV1mRsh6AETT/)。检查阅读位置、总结字数、聊天历史和隔离、播放跳转、并发翻译与缓存复用。依赖 B 站游客可播放该视频，不使用日常浏览器的登录状态。
 
-退出时自动关闭测试浏览器和后端、删除测试数据库。截图和服务日志保存在 `artifacts/e2e/<时间>/`，不纳入 Git。
+E2E 使用正式构建方式，不挂载本机源码。每轮独立生成数据库密码和 JWT 密钥，数据库只映射到随机本地端口。退出时清理浏览器、容器、临时卷及本轮镜像；截图和日志保存在 `artifacts/e2e/<时间>-<随机编号>/`，不纳入 Git。
 
 ### 游客音轨验证（可选）
 

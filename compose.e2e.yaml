@@ -1,0 +1,14 @@
+services:
+  app:
+    env_file:
+      - ${HOME}/.config/bili-minutes/dev.env
+      - path: ${HOME}/.config/bili-minutes/docker.env
+        required: false
+    environment:
+      LANGFUSE_TRACING_ENVIRONMENT: e2e
+      JWT_SECRET: ${JWT_SECRET:?需要临时签名密钥}
+      E2E_MODE: ${E2E_MODE:-}
+    command: ["sh", "./docker-entrypoint.sh", "--import", "./scripts/e2e/requests.mjs"]
+    ports: ["127.0.0.1:3101:3000"]
+  postgres:
+    ports: ["127.0.0.1::5432"]

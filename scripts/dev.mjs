@@ -1,4 +1,4 @@
-// 后端和构建监听在后台运行。停止时只处理本项目启动的进程组和 DEV 容器。
+// 后端与数据库交给 Compose，宿主机只运行扩展构建监听。
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -7,12 +7,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const directory = resolve('artifacts/dev');
 const config = `${homedir()}/.config/bili-minutes/dev.env`;
-const database = 'postgres://bili_minutes:bili_minutes@127.0.0.1:5433/bili_minutes';
-const compose = ['compose', '--env-file', '/dev/null', '-p', 'bili-minutes-dev', '-f', 'agent/docker-compose.yml'];
-const server = resolve('agent/src/server.ts');
+const compose = ['compose', '--env-file', '/dev/null', '-p', 'bili-minutes-dev', '-f', 'compose.base.yaml', '-f', 'compose.dev.yaml'];
 const vite = resolve('extension/node_modules/vite/bin/vite.js');
 const base = { PATH: process.env.PATH, HOME: homedir() };
-const run = (command, args, env = process.env) => execFileSync(command, args, { stdio: 'inherit', env });
+function docker(...args) {
+  execFileSync('docker', [...compose, ...args], { stdio: 'inherit', env: {
+    ...base, POSTGRES_USER: 'bili_minutes', POSTGRES_DB: 'bili_minutes', POSTGRES_PASSWORD: 'bili_minutes',
+  } });
+}
 
 mkdirSync(directory, { recursive: true });
 function running(name, entry) {
@@ -34,34 +36,27 @@ function start(name, cwd, args, env) {
 }
 
 function stop() {
-  for (const [name, entry] of [['server', server], ['vite', vite]]) {
+  for (const [name, entry] of [['server', resolve('agent/src/server.ts')], ['vite', vite]]) {
     const pid = running(name, entry);
     if (pid) process.kill(-pid, 'SIGTERM');
     rmSync(`${directory}/${name}.pid`, { force: true });
   }
-  run('docker', [...compose, 'stop']);
+  docker('stop');
 }
 
 if (process.argv[2] === 'stop') {
   stop();
 } else {
   if (!existsSync(config)) throw new Error(`请先按 README 配置 ${config}`);
-  if (running('server', server) || running('vite', vite)) {
-    console.log('DEV 已启动。更新配置后请执行 npm run stop && npm run dev');
-    process.exit(0);
-  }
-  run('docker', [...compose, 'up', '-d', '--wait', 'postgres']);
-  run('npm', ['--prefix', 'agent', 'run', 'db:migrate'], { ...base, DATABASE_URL: database });
-  start('server', 'agent', ['--watch', `--env-file=${config}`, server], {
-    ...base, HOST: '127.0.0.1', PORT: '3100', DATABASE_URL: database, DATA_DIR: `${directory}/data`,
-    LANGFUSE_TRACING_ENVIRONMENT: 'development',
-  });
+  if (running('server', resolve('agent/src/server.ts'))) throw new Error('请先用 npm run stop 停止旧版 DEV');
+  mkdirSync(`${directory}/data`, { recursive: true });
+  docker('up', '-d', '--build', '--wait', '--wait-timeout', '90');
+  if (running('vite', vite)) process.exit(0);
   start('vite', 'extension', [vite, 'build', '--watch', '--mode', 'development'], base);
   for (let attempt = 0; attempt < 80; attempt++) {
     await sleep(250);
-    const backend = readFileSync(`${directory}/server.log`, 'utf8');
     const frontend = readFileSync(`${directory}/vite.log`, 'utf8');
-    if (backend.includes('服务已启动') && frontend.includes('built in')) {
+    if (frontend.includes('built in')) {
       const health = await fetch('http://127.0.0.1:3100/health');
       if (health.ok) {
         console.log(`DEV 已就绪：http://127.0.0.1:3100\n加载扩展：${resolve('dist/extension-local')}\n日志：${directory}`);
@@ -70,5 +65,5 @@ if (process.argv[2] === 'stop') {
     }
   }
   stop();
-  throw new Error(`DEV 启动失败，请查看 ${directory} 下的 server.log 和 vite.log`);
+  throw new Error(`DEV 启动失败，请查看 docker logs bili-minutes-dev-app-1 和 ${directory}/vite.log`);
 }

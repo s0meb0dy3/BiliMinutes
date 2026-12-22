@@ -58,6 +58,8 @@ jobs:
           cache: npm
           cache-dependency-path: agent/package-lock.json
       - run: npm --prefix agent ci
+      - name: 检查三套 Compose 环境隔离
+        run: node --test scripts/compose.test.mjs
       - name: 用临时 PostgreSQL 验证迁移和健康检查
         run: npm run test:db
       - name: 构建后端镜像（不推送）

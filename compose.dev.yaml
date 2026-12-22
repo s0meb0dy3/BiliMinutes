@@ -1,0 +1,16 @@
+services:
+  app:
+    env_file:
+      - ${HOME}/.config/bili-minutes/dev.env
+      - path: ${HOME}/.config/bili-minutes/docker.env
+        required: false
+    environment:
+      LANGFUSE_TRACING_ENVIRONMENT: development
+    command: ["sh", "./docker-entrypoint.sh", "--watch"]
+    ports: ["127.0.0.1:3100:3000"]
+    volumes:
+      - ./agent/src:/app/src:ro
+      - ./agent/drizzle:/app/drizzle:ro
+      - ./artifacts/dev/data:/app/data
+  postgres:
+    ports: ["127.0.0.1:5433:5432"]
