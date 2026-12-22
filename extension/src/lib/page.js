@@ -51,10 +51,15 @@ export async function findVideoTabId(videoKey) {
 }
 
 // 聚焦已打开的原始视频；没有就新开一个标签页。
-export async function openVideoTab(videoKey, sourceUrl) {
+export async function openVideoTab(videoKey, part) {
   const tabId = await findVideoTabId(videoKey);
-  if (tabId) await chrome.tabs.update(tabId, { active: true });
-  else await chrome.tabs.create({ url: sourceUrl });
+  if (tabId) {
+    await chrome.tabs.update(tabId, { active: true });
+    return;
+  }
+  const bvid = videoKey.split(":")[0];
+  const suffix = part > 1 ? "?p=" + Number(part) : "";
+  await chrome.tabs.create({ url: "https://www.bilibili.com/video/" + bvid + suffix });
 }
 
 // 读当前播放进度（毫秒），用于转写页高亮跟随；expectedKey 核对同一个视频

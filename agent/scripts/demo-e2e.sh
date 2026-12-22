@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 端到端演示：分析发布共享摘要，再验证私人对话不会改写它。
 # 用法：bash agent/scripts/demo-e2e.sh [音频文件] [base-url]
-#   默认音频 /tmp/bv_audio.m4s，默认 base http://127.0.0.1:3100
-# 前提：docker compose up -d 已起库；后端 npm run dev 已跑；.env 里有 DEEPSEEK_API_KEY 和 BAILIAN_API_KEY。
+#   仅使用 BV1mRsh6AETT 第 1 P 的音频，默认 /tmp/bv_audio.m4s，默认 base http://127.0.0.1:3100
+# 先从仓库根目录运行 npm run dev。仅限 DEV，会写入测试账号和视频并产生模型费用。
 set -euo pipefail
 
 AUDIO="${1:-/tmp/bv_audio.m4s}"
@@ -19,7 +19,7 @@ AUTH="Authorization: Bearer $TOKEN"
 
 echo "== 1. POST /videos =="
 VRESP=$(curl -sS -X POST "$BASE/videos" -H "$AUTH" -H 'X-Bili-Api: 2' -H 'Content-Type: application/json' \
-  -d '{"sourceUrl":"https://www.bilibili.com/video/BV1mRsh6AETT","context":{"bvid":"BV1mRsh6AETT","cid":"43738988856","part":1,"title":"夫妻俩不能表现的太亲密","key":"BV1mRsh6AETT:43738988856"}}')
+  -d '{"context":{"key":"BV1mRsh6AETT:43738988856"}}')
 VID=$(printf '%s' "$VRESP" | jget 'd["video"]["id"]')
 echo "   videoId=$VID"
 

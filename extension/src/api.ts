@@ -1,6 +1,6 @@
 // API 封装：基址、token 存取、统一请求（自动带 token；带 token 的 401 视为登录失效）。
 // 构建时固定地址，不允许页面参数改变令牌发送的目标。
-export const API_BASE = import.meta.env.VITE_API_BASE;
+const API_BASE = import.meta.env.VITE_API_BASE;
 
 export const TOKEN_KEY = "vt_token";
 

@@ -2,7 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { requestVideo, type Client } from "../media/requests.ts";
 import { fmtTime } from "../video/context.ts";
 
-export interface Playback { timeMs: number; paused: boolean }
+interface Playback { timeMs: number; paused: boolean }
 
 // 固定提问瞬间的位置，避免模型调用工具时视频已经向前播放了几秒。
 export function visionTools(client: Client, playback: Playback, supportsImages: boolean): AgentTool[] {

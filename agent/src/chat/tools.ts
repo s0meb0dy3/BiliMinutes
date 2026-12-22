@@ -5,7 +5,7 @@ import { videoInfoTool } from "../video/context.ts";
 import { evidenceTools } from "./evidence.ts";
 
 // 联网搜索工具：调用 Tavily 的 /search 接口（官方文档：https://docs.tavily.com）。
-export const webSearchTool: AgentTool = {
+const webSearchTool: AgentTool = {
   name: "web_search",
   label: "联网搜索",
   description: "用 Tavily 联网搜索，返回若干条结果的标题、链接和摘要。需要最新信息或你不确定的事实时用它。",

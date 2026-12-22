@@ -7,7 +7,7 @@ import { tracedTools, tracedStream, createTraceTurnState, subscribeTraceTurns } 
 const DEFAULT_SYSTEM_PROMPT =
   "你是一个简洁的中文助手。需要最新信息或不确定时调用 web_search 联网搜索。";
 
-export interface CreateAgentOptions {
+interface CreateAgentOptions {
   systemPrompt?: string;
   tools?: AgentTool[];
   thinkingLevel?: any;

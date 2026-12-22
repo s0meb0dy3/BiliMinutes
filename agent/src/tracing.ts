@@ -23,7 +23,7 @@ export async function shutdownTracing() {
 
 // 单次 agent 运行内的可变追踪状态：当前回合 span、当前 generation、是否已记录首 token。
 // createAgent 每请求新建一份，随 tracedTools/tracedStream/事件订阅共享，避免并发串味。
-export interface TraceTurnState {
+interface TraceTurnState {
   currentTurn?: LangfuseSpan;
   currentGeneration?: any;   // LangfuseGeneration（类型在 SDK 里按 asType 收窄，这里简化）
   generationStarted?: boolean;

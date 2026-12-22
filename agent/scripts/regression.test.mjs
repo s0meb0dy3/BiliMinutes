@@ -75,7 +75,6 @@ test('私人画面只能由提问连接提供，纯文本模型只读取进度',
   await assert.rejects(interrupted, /未取得视频画面/);
   other();
 });
-import { videoFromConversation } from '../../extension/src/state.js';
 import { openVideoTab, getActiveVideoContext } from '../../extension/src/lib/page.js';
 
 test('各任务独立选模，分析拒绝纯文本模型', () => {
@@ -185,6 +184,7 @@ test('切换采帧连接后，同名候选仍能分别指向两位说话人', as
   assert.match((await inspect()).content[0].text, /2-c1/);
   assert.deepEqual(batches, [1, 2]);
   await call('update_speaker', { speakerId: '0', candidateId: '1-c1' });
+  await assert.rejects(call('update_speaker', { speakerId: '1', candidateId: '1-c1' }), /不能分给两位/);
   await call('update_speaker', { speakerId: '1', candidateId: '2-c1' });
   assert.deepEqual([...draft.avatars], [['0', 'first'], ['1', 'second']]);
 });
@@ -218,8 +218,10 @@ test('章节只能从首句开始且顺序引用真实句子', async () => {
   assert.deepEqual(draft.chapters.map(item => item.cueId), ['1', '3']);
 });
 
-test('无效头像不能同时改名', async () => {
+test('校验取帧区间和说话人，无效头像不能同时改名', async () => {
   const { draft, call } = setup();
+  await assert.rejects(call('inspect_faces', { startMs: 0, endMs: 30000 }), /区间/);
+  await assert.rejects(call('update_speaker', { speakerId: '9', label: '新名' }), /无效的说话人/);
   await assert.rejects(call('update_speaker', { speakerId: '0', label: '新名', candidateId: 'c9' }), /已展示/);
   assert.equal(draft.labels[0], '原名');
 });
@@ -244,10 +246,12 @@ test('分 P 恢复：选中 P2，不存在时打开带 p=2 的地址', async () 
   const { context } = await getActiveVideoContext();
   assert.equal(context.key, 'BVdemo:20');
   assert.equal(context.url, base + '?p=2');
-  const video = videoFromConversation({ videoId: 'video', videoKey: context.key, videoPart: '2' });
-  await openVideoTab(video.videoKey, video.sourceUrl);
+  await openVideoTab(context.key, '2');
   assert.equal(selected, 2);
   tabs.pop();
-  await openVideoTab(video.videoKey, video.sourceUrl);
+  await openVideoTab(context.key, '2');
   assert.equal(selected, base + '?p=2');
+  tabs.pop();
+  await openVideoTab('BVdemo:10', '1');
+  assert.equal(selected, base);
 });

@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { AlignLeft, MessageCircle, Plus, Sparkles, VideoOff } from '@lucide/vue';
 import { apiJson } from './api';
 import { findVideoTabId, openVideoTab } from './lib/page.js';
-import { videoUrlFor } from './state.js';
 import type { User, Conversation, View, Quote } from './types';
 import { usePlayback } from './video/usePlayback';
 import { useVideo } from './video/useVideo';
@@ -130,7 +129,7 @@ async function retry() {
 }
 function openOriginal() {
   const item = current.value!;
-  void openVideoTab(item.videoKey, videoUrlFor(item.videoKey, item.videoPart)).catch(error => notify(String(error)));
+  void openVideoTab(item.videoKey, item.videoPart).catch(error => notify(String(error)));
 }
 function jump(ms: number) {
   void seek(current.value!.videoKey, ms).catch(error => notify(String(error)));

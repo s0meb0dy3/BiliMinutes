@@ -14,7 +14,7 @@ const SYSTEM = [
   "每个输入 id 必须原样出现一次，不能遗漏、增加或修改。",
 ].join("\n");
 
-export interface TranslationCue { id: string; text: string }
+interface TranslationCue { id: string; text: string }
 
 // 按条数和字节数切批（单条不能超一批上限）
 function translationBatches(cues: TranslationCue[]): TranslationCue[][] {

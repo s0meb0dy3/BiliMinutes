@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 校验视频创建和无任务上传拒绝，不调用模型。参数为后端地址。
+# 在 DEV 注册测试账号，校验视频创建和无任务上传拒绝，不调用模型。
 set -euo pipefail
 BASE="${1:-http://127.0.0.1:3100}"
 
@@ -17,7 +17,7 @@ AUTH="Authorization: Bearer $TOKEN"
 
 echo "== 2. POST /videos（建/复用）=="
 VID=$(curl -sS -X POST "$BASE/videos" -H "$AUTH" -H 'X-Bili-Api: 2' -H 'Content-Type: application/json' \
-  -d '{"sourceUrl":"https://www.bilibili.com/video/BV1mRsh6AETT","context":{"bvid":"BV1mRsh6AETT","cid":"43738988856","part":1,"title":"验证-夫妻俩","key":"BV1mRsh6AETT:43738988856"}}' \
+  -d '{"context":{"key":"BV1mRsh6AETT:43738988856"}}' \
   | jget 'd["video"]["id"]')
 echo "   videoId = $VID"
 

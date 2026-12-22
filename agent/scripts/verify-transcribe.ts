@@ -1,5 +1,5 @@
-// 验证 2-2：直接对某个已上传音频的视频跑百炼转写，打印前几句。
-// 用法：cd agent && BAILIAN_API_KEY=... node --env-file-if-exists=../.env scripts/verify-transcribe.ts <videoId>
+// 在 DEV 中转写已上传的音频。未命中缓存时会调用计费模型并保存逐字稿。
+// 用法：docker exec bili-minutes-dev-app-1 node scripts/verify-transcribe.ts <videoId>
 import { ensureTranscript } from "../src/video/transcript.ts";
 import { pool } from "../src/db/index.ts";
 
