@@ -1,122 +1,80 @@
-# Bili Minutes 架构文档
+# Bili Minutes 架构
 
-**同一个 B 站公开视频，大家看同一份逐字稿和默认总结，但各聊各的。** 视频资料由系统生成；用户可以触发生成，不能通过聊天改写公共结果。
+[首页](../README.md) · [开发与测试](development.md) · [部署](../deploy/README.md)
 
-当前实现内部仍把共享分析和私人问答拆成两条链路，但用户侧只有一个入口：草稿页的 `Minutes it!`。已有默认总结的视频直接复用旧结果，不批量重新分析。
+用户打开一段视频后，可以先读逐字稿，等总结完成后再按章节回看。分析 Agent 整理同一分 P 可复用的资料，问答 Agent 只为当前用户查找证据和生成回答。
 
----
-
-## 1. 设计目标与约束
-
-- **共享范围**：只有确认可公开共享的视频才复用资料。扩展能借某个用户的登录态取到音频，不等于该音频可以共享给所有人。
-- **私人会话**：每个用户只能访问自己的会话。个人提问、聊天历史和定制总结都不作为公共资料的生成输入。
-- **可观测**：Agent 全链路（请求 → 模型调用 → 工具调用）可追踪，能看 token/成本/耗时。
-- **多用户持久化**：会话、消息落 Postgres，重启不丢；运行观测交给 Langfuse。
-- **部署简单**：一台 2C2G 服务器；主机已有 Nginx，其余用 Docker。
-- **可演进**：早期单机单体，未来可平滑拆出对象存储、多实例、托管数据库。
-
----
-
-## 2. 两条业务路径，一个后端
+## 从点击到阅读
 
 ```mermaid
-flowchart TD
-  Start["草稿页点击「Minutes it!」"] --> ASR["创建视频会话 → 扩展取音频 → 后端转写"]
-  ASR -->|保存| Text[("共享逐字稿")]
-  Text -->|① 立即展示| View["侧栏：转写 / 总结"]
-  Text --> Analyze["后台分析 Agent：读稿、选帧取头像、写总结"]
-  Analyze -->|完成后统一提交| Result[("共享结果：总结、说话人标签、头像")]
-  Result -->|② 自动更新| View
-  Text -->|只读| Chat["普通对话 Agent"]
-  Ask["侧栏：用户提问"] --> Chat
-  Chat -->|回答只存入| History[("该用户的会话")]
-```
-
-### 路径一：处理视频，生成共享资料
-
-草稿页只有当前视频和一个 `Minutes it!` 入口。点击时先为该视频创建/复用会话，再调用 `POST /videos/:id/analyze`；该 SSE 连接只传媒体请求和结束状态。`GET /videos/:id` 的 `hasTranscript` 表示可读，`analysisStatus` 表示 `idle / running / ready / failed`。
-
-1. **先展示逐字稿。** 扩展从视频页取音频，后端调用百炼转写并保存带时间戳和说话人编号的逐字稿。转写页立即显示正文，先用「说话人 1 / 2」和默认头像；此时已可提问，不必等总结。
-2. **后台分析，完成后再发布。** 分析 Agent 按固定任务阅读逐字稿、生成默认总结、推断说话人标签。需要头像时，它选择时间段，由扩展在视频页截帧、裁剪并回传候选头像。候选结果不对用户展示；分析结束后，后端一次发布总结、标签和选定头像。无法确认的说话人保留默认信息，不影响阅读。
-3. **前台自动更新。** 首版可让侧栏在分析期间轮询视频状态：有逐字稿就显示，分析结果提交后自动刷新总结和转写页并停止轮询。用户只看到「总结」「转写」「对话」；分析 Agent 的推理、工具调用和采帧指令不作为界面内容，也不写入私人聊天记录。
-
-两步都按视频复用：已有逐字稿就跳过转写，已有完整分析就直接展示；多人同时点击也只运行一份。后台分析运行在同一个 Fastify 服务内，不需要为它另起服务。
-
-### 路径二：和视频对话，只写私人消息
-
-`POST /chat` 先校验会话属于当前用户，再读取本人的历史。回答视频内容问题时，如果还没有逐字稿，就调用路径一的转写步骤；不必等默认总结生成。聊天 Agent 读取资料后流式回答，后端只把本轮消息写入当前会话，不给聊天 Agent 注册修改公共摘要、标签或头像的工具。
-
-例如，小明说「把总结缩成一句话」，这句话应出现在小明的聊天记录中；小红再打开总结页，看到的仍是同一份默认总结。
-
----
-
-## 3. 目标部署架构（单机）
-
-```mermaid
-flowchart TB
-  User["互联网用户"] --> NGX
-
-  subgraph Host["2C2G 服务器（主机）"]
-    NGX["Nginx :80/:443（系统安装）"]
-    DATA[("/srv/bili-minutes/data")]
-
-    subgraph Docker["Docker Compose"]
-      APP["app 容器<br/>Fastify :3000"]
-      PG[("postgres 容器<br/>volume: pgdata")]
-      APP --> PG
+sequenceDiagram
+    participant UI as Chrome 侧栏
+    participant API as Fastify
+    participant DB as PostgreSQL
+    participant ASR as 百炼
+    participant Agent as 分析 Agent
+    UI->>API: Minutes it! 提交 BV:CID
+    API->>DB: 核验后创建或复用视频和会话
+    UI->>API: 请求分析
+    opt 缺少逐字稿
+        opt 没有可复用的音频
+            API-->>UI: need_audio
+            UI->>API: 上传音频
+        end
+        API->>ASR: 提交转写
+        ASR-->>API: 带时间和说话人的句子
+        API->>DB: 保存逐字稿
     end
-
-    NGX -->|"反代 127.0.0.1:3000"| APP
-    NGX -->|"/files 直发"| DATA
-    APP -.->|"bind mount ./data"| DATA
-  end
+    par 侧栏读取
+        UI->>API: 刷新状态，逐字稿就绪即可阅读
+    and 后台分析
+        opt 缺少总结
+            API->>Agent: 提供带编号的逐字稿
+            Agent->>API: 按需请求人物画面
+            API-->>UI: capture_faces
+            UI->>API: 带框图片和候选头像
+            API-->>Agent: 图片与候选编号
+            Agent->>API: 提交说话人、摘要和章节草稿
+            API->>DB: 一次发布全部分析结果
+        end
+    end
 ```
 
-- **Nginx 在主机**（复用已有），**不进 Docker**；避免与容器争抢 80/443。
-- **app + postgres 在 Docker**：一条 `docker compose up -d` 启动。
-- `app` 只发布到 `127.0.0.1:3000`，公网只经 Nginx。
-- `postgres` 不发布端口，仅 Docker 内网可访问（app 用服务名 `postgres` 连接）。
-- 文件用 bind mount：app 写 `/app/data`，实际落在主机 `/srv/bili-minutes/data`，Nginx 的 `/files/` 指向同一目录。
+[侧栏](../extension/src/Workspace.vue)把阅读会话和浏览器活动页分开管理。切换标签页不会切走会话。[视频状态](../extension/src/video/useVideo.ts)用 `hasTranscript` 判断能否阅读，独立显示 `analysisStatus`。总结失败时，已保存的逐字稿仍可用。
 
-### 端口与网络边界
+## 两个 Agent 如何工作
 
-| 端口 | 谁监听 | 对外 | 说明 |
-|---|---|---|---|
-| 80/443 | 主机 Nginx | ✅ | 唯一公网入口 |
-| 3000 | app 容器（映射到 127.0.0.1） | ❌ | 仅本机 Nginx 转发 |
-| 5432 | postgres 容器（不发布） | ❌ | 仅 Docker 内网 |
+[pi-agent-core](../agent/src/agent.ts) 分别为两个任务创建 Agent。模型配置见[开发指南](development.md#服务端切换模型)。
 
----
+- **分析**读取整份逐字稿，通过[分析工具](../agent/src/analysis/tools.ts)查看人物、选择头像和命名说话人。章节引用起始句 ID，播放时间取自原文。所有修改先写草稿，再[一起发布](../agent/src/analysis/publish.ts)。
+- **问答**先[核对会话归属](../agent/src/routes/chat.ts)，再按问题[搜索或阅读原文](../agent/src/chat/evidence.ts)，必要时查看画面或联网搜索。回答可以引用本轮查到的句子，不能改写共享资料。
 
-## 4. 技术选型
+例如用户在 00:04 问「第 63 秒的板书和前面讲的内容有什么关系？」。问答 Agent 可以[请求 01:03 的画面](../agent/src/chat/vision.ts)，再查阅附近的原文。发送时的播放位置和需要查证的时间点可以不同。
 
-**查看 Agent 轨迹**：按 [Langfuse 云端观测](development.md#langfuse-云端观测) 配置。先筛选 `development`、`e2e` 或 `production`，普通问答查 `chat.turn`，同一会话按 Session 聚合；后台分析查 `video.analyze`，翻译查 `video.translate`，按 metadata 的 `videoId` 筛选。已有摘要直接复用，不产生分析 trace。
+[媒体请求](../agent/src/media/requests.ts)通过 SSE 发出，[回传时](../agent/src/media/routes.ts)核对一次性请求 ID、用户、视频和用途。音频上传中断时可由同视频的连接接手，人物采帧只在分析连接间转交。私人问答的画面只能由提问连接提供。
 
-每次模型调用和每次工具执行单独记录。排查头像时，先看 `inspect_faces` 的候选帧，再看 `update_speaker` 的候选编号，最后看 `publish` 的已发布头像。开启后，新请求使用的输入（包括历史上下文）、模型输出和图片会原样发送到所配置的项目；不回填历史、不上传原始音频。未配置密钥时不启用追踪。
+[独立解码器](../extension/src/video/frames.js)只采集原视频，不跳转主播放器。关闭「关联视频」会停用本轮问答的播放快照和画面工具，独立的人物分析仍可采帧。
 
-| 层 | 选型 | 说明 |
-|---|---|---|
-| 客户端 | Chrome MV3 扩展（Vue 3、TypeScript、Tailwind CSS） | Vite 构建到 `dist/extension`，原生侧栏运行 |
-| 网关 | **主机 Nginx** | TLS、SSE 反代、静态文件 |
-| Web 框架 | **Fastify** + **zod** | 高性能、schema 校验；自带 pino 日志 |
-| 鉴权 | **jose（JWT）** + **argon2** | 密码哈希、签发/校验 token |
-| Agent | **pi-agent-core** | 有状态 Agent、工具循环、事件流 |
-| ORM | **Drizzle ORM** + `pg` | 类型安全、贴近 SQL、迁移清晰 |
-| 数据库 | **Postgres**（Docker） | 结构化持久化 |
-| 文件存储 | 主机磁盘（bind mount） | DB 只存路径 |
-| 观测 | **pino** + **Sentry** + **Langfuse Cloud** | 日志 / 错误 / 链路追踪 |
-| 部署 | Docker Compose（app + postgres） | 主机 Nginx 作网关 |
+## 哪些数据可以共享
 
----
+- **视频资料**按 `BV:CID` 复用逐字稿、译文、总结、章节和说话人信息。每个分 P 独立处理。[后端](../agent/src/video/public.ts)核验游客播放权限、分 P 和音轨时长，明确受限时拒绝。
+- **核验异常**时，例如后端收到 412，[已有会话](../agent/src/video/access.ts)仍可阅读。[扩展](../extension/src/video/submit.ts)可不带 Cookie 查询游客资料供后端校验。结果只供当前账号建立会话，不覆盖共享资料，也不能独立证明上传音频的来源。
+- **私人会话**按账号和视频唯一。删除会话不删除共享资料。原帧会发送给模型，聊天历史只保存预览和时间。可选的 [Langfuse 追踪](development.md#langfuse-云端观测)可能包含原帧。
 
-## 5. 数据模型
+表结构和索引见 [Drizzle Schema](../agent/src/db/schema.ts)。[转写](../agent/src/video/transcript.ts)和[分析](../agent/src/analysis/pipeline.ts)在单个 Node 进程内复用进行中的任务。多实例部署需要额外协调任务和浏览器连接。
 
-核心表（MVP）：`users` / `videos` / `transcripts` / `conversations` / `messages` / `files`。
+## 默认生产部署
 
-- 视频分析全局共享：`videos`（按 `source_key` 唯一）1—1 `transcripts`、自带 `summary`；`videos` 1—N `files`。
-- 会话归属用户、指向视频：`conversations`（`user_id`，`video_id`）1—N `messages`；同一用户对同一视频只有一个会话，不同用户各自会话互不可见。
-- `messages.content` 存**完整消息对象**（JSONB，内含 content 块数组）。
-- 文件本体放磁盘，DB 只存路径。
-- **观测交给 Langfuse**，不重复落库；需要"用量/成本统计"再加轻量 `runs`。
+```mermaid
+flowchart LR
+  Client["Chrome MV3 侧栏"] -->|HTTPS| Nginx
+  subgraph Host["单机部署"]
+    Nginx["主机 Nginx"] -->|"127.0.0.1:3100"| App["Fastify 容器 :3000"]
+    App --> PG[("PostgreSQL :5432")]
+    App --> Data[("媒体目录 /app/data")]
+  end
+  App --> Models["模型与 ASR 服务"]
+  App -. 可选追踪 .-> Langfuse
+```
 
-完整的字段定义、ER 图与设计说明见 **[data-model.md](./data-model.md)**。
+[生产 Compose](../docker-compose.yml) 只在本机开放应用端口。音频和头像保存在挂载目录，转写成功后清理音频。头像通过[需登录的视频接口](../agent/src/routes/videos.ts)读取。

@@ -1,18 +1,20 @@
 # Bili Minutes 开发指南
 
-[返回首页](../README.md) · [自部署与升级](../deploy/README.md)
+[首页](../README.md) · [系统架构](architecture.md) · [人工验收](#人工验收) · [自部署与升级](../deploy/README.md)
 
-## 本地开发与验收
+日常开发用 DEV 插件，改完先跑 `npm test`。涉及视频、模型或媒体传输时再跑真实 E2E，最后用 DEV 插件人工验收。合并后按[上线顺序](../deploy/README.md#上线顺序)发布。
 
-日常测试请加载 **`dist/extension-local`**，在 Chrome 中认准 **Bili Minutes DEV** 和橙色 DEV 标识。开发版和正式版可同时安装，账号、历史和令牌互不通用。两者都不再支持 `?local=1` 切换地址。
-
-| 用途 | 构建目录 | 后端 | 数据 |
+| 环境 | 扩展目录 | 后端 | 数据 |
 |---|---|---|---|
-| 自己在 Chrome 试用 | `dist/extension-local` | `127.0.0.1:3100` | 持久化 `bili-minutes-dev_pgdata`，数据库端口 5433 |
-| 自动化回归 | `dist/extension-e2e` | `127.0.0.1:3101` | 独立临时数据库，结束后销毁 |
-| 正式发布 | `dist/extension` | 默认 `https://minutes.peteryao.cn/api` | 线上数据库 |
+| DEV | `dist/extension-local` | `127.0.0.1:3100` | 持久化，数据库端口 5433 |
+| E2E | `dist/extension-e2e` | `127.0.0.1:3101` | 独立临时库，用完销毁 |
+| 生产 | `dist/extension` | 默认 `https://minutes.peteryao.cn/api` | 线上数据库 |
 
-首次配置（macOS/Linux，Node.js 24、Docker Compose 2.24 或更新版本、Chrome）：
+三套环境共用 [Compose 基础配置](../compose.base.yaml)和 Node 24 镜像。DEV、E2E 使用独立项目，不读取仓库根目录的生产 `.env`。开发版和正式版可以同时安装，账号和历史分开。
+
+## 本地开发
+
+在 macOS 或 Linux 上准备 Node.js 24、Docker Compose 2.24 以上版本和 Chrome。首次在仓库根目录执行以下命令。
 
 ```bash
 npm run setup
@@ -21,15 +23,12 @@ cp -n agent/.env.example ~/.config/bili-minutes/dev.env
 chmod 600 ~/.config/bili-minutes/dev.env
 ```
 
-在 `~/.config/bili-minutes/dev.env` 填写测试用 `DEEPSEEK_API_KEY`、`BAILIAN_API_KEY`，并用 `openssl rand -hex 32` 的输出设置独立的 `JWT_SECRET`。不要把密钥写进扩展或 `VITE_*`。生产 Docker 的 `.env` 由部署者另行配置。
+1. 在 `~/.config/bili-minutes/dev.env` 填写测试用 `DEEPSEEK_API_KEY`、`BAILIAN_API_KEY`，用 `openssl rand -hex 32` 的输出设置 `JWT_SECRET`。密钥只放在后端。
+2. 启动 Docker，运行 `npm run dev`。在 `chrome://extensions` 开启开发者模式，加载 `dist/extension-local`，认准橙色 **DEV** 标识并注册本地账号。
+3. 后端在容器内监听源码，前端由本机 Vite 构建。前端改动后在 Chrome 重新加载扩展。日志见 `docker logs -f bili-minutes-dev-app-1` 和 `artifacts/dev/vite.log`。
+4. `npm run stop` 停止 DEV，保留数据库和 `artifacts/dev/data/` 中的媒体。修改依赖、迁移或密钥后运行 `npm run stop && npm run dev`。
 
-启动 Docker 后，在仓库根目录执行 `npm run dev`。第一次到 `chrome://extensions` 加载 `dist/extension-local`，注册本地账号。后端在容器内监听源码，Vite 在本机构建扩展。前端改动后在 Chrome 点扩展的重新加载按钮。
-
-- 三套环境共用 `compose.base.yaml`、Node 24 镜像构建和启动迁移。DEV、E2E 由脚本指定独立项目和覆盖文件，不读取仓库根目录的生产配置。生产仍使用 `docker-compose.yml`。
-- `npm run stop` 停止 DEV 并保留数据库和 `artifacts/dev/data/` 下的媒体。更改依赖、迁移或密钥后执行 `npm run stop && npm run dev`。
-- 后端日志用 `docker logs -f bili-minutes-dev-app-1` 查看，扩展构建日志在 `artifacts/dev/vite.log`。首次构建需要下载基础镜像和 npm 依赖。
-
-如果容器无法直连模型服务，可在本机创建可选的 `~/.config/bili-minutes/docker.env`，仅供 DEV 和 E2E 后端读取。例如 Docker Desktop 通过宿主机的 7890 端口访问 HTTPS 代理：
+容器无法直连模型时，可为 DEV 和 E2E 创建 `~/.config/bili-minutes/docker.env`。下面以 Docker Desktop 访问宿主机的可信代理为例。修改后重启 DEV。
 
 ```dotenv
 NODE_USE_ENV_PROXY=1
@@ -37,35 +36,43 @@ HTTPS_PROXY=http://host.docker.internal:7890
 NO_PROXY=localhost,127.0.0.1,postgres,app
 ```
 
-只使用可信代理。代理端口变化时修改这个文件，不再需要时移除它，再重启 DEV。此配置不影响生产、镜像拉取或构建。运行 `node --test scripts/compose.test.mjs` 可用临时配置检查三套环境的隔离，不需要密钥。
+## 回归测试与 CI
 
-## 切换视频与恢复
+向 `main` 提交或更新 PR、推送到 `main` 时，[GitHub Actions](../.github/workflows/ci.yml) 自动运行以下检查。失败日志在 PR 的 **Checks** 中。CI 不调用付费模型，不访问开发库或生产库，也不部署。
 
-- 切换浏览器标签页、分 P 或关闭 B 站页面，不会把侧栏切到另一个会话。播放位置与阅读的视频不匹配时，仍可阅读已有资料、用原文提问；点「打开原视频」恢复播放关联。
-- 切换转写、总结、聊天时保留搜索定位。切换历史会话时，正在生成的回答和未发送的草稿保留在原会话，直到关闭侧栏。点「停止」或关闭侧栏会中断私人回答；未发送的草稿不写入数据库。
-- 音频尚未获取完就关闭原页，可能需要重新打开原视频并点「重试」。服务器已经收到完整音频后，转写和总结可以继续；需要浏览器采帧的步骤可能跳过。断网时会重试读取状态，不会重复提交付费任务。
+| 本地复跑 | 检查内容 |
+|---|---|
+| `npm test` | 前后端类型、回归测试、Chromium 加载扩展并模拟后端响应 |
+| `node --test scripts/compose.test.mjs` | 三套环境的配置隔离 |
+| `npm run test:db` | 临时 PostgreSQL 17 升级、健康检查、重复迁移和分析发布 |
+| `npm run release` | 构建正式扩展，CI 另用 `unzip -tq` 校验 ZIP |
+| `docker build --tag bili-minutes:ci ./agent` | 构建后端镜像 |
 
-## 共享范围与升级
+### 真实视频测试
 
-人物识别与画面问答通过独立视频元素解码，不暂停或跳转主播放器。采集的是游客可播放的原视频，不包含网页、弹幕或播放器控件。采帧会额外消耗流量，失败时不会改用主播放器。关闭「关联视频」只影响私人问答，不影响独立的公共人物分析。
+`npm run test:e2e` 在 3101 启动临时后端，用两个独立 Chromium 配置注册账号并分析[同一视频](https://www.bilibili.com/video/BV1mRsh6AETT/)，检查共享转写、会话隔离、翻译缓存和播放跳转。无需日常浏览器登录态。结束后清理临时容器和数据，截图与日志在 `artifacts/e2e/`。
 
-问答原帧会发送给后端和所选视觉模型，私人聊天历史只保存预览图和时间。若启用 Langfuse，追踪也可能包含原帧。纯文本问答模型只能读取播放位置和文本资料。
+**E2E、真实转写和 DEV 中的模型请求会产生费用。** DEV 和 E2E 可同时运行，共用测试密钥。
 
-迁移 `0004` 为视频增加可空的 `chapters` 字段。新分析在提交总结时一起生成章节，播放时间取自逐字稿。已有总结继续复用，不会自动重跑模型或补生成章节。
+| 按需运行 | 用途 |
+|---|---|
+| `bash agent/scripts/e2e/run.sh 412` | 模拟服务端核验故障，检查浏览器核验和账号隔离 |
+| `npm --prefix agent run test:frames` | 检查独立采帧，无模型调用 |
+| `node agent/scripts/e2e/audio.mjs --decode` | 用本机 FFmpeg 检查游客音轨时长，无模型调用 |
+| `node --env-file="$HOME/.config/bili-minutes/dev.env" agent/scripts/e2e/asr.mjs --text` | 对比两档音质的转写结果 |
 
-只处理允许使用、游客可完整播放的普通 B 站视频。服务端核对 BV、分 P、播放限制和音轨时长，确认后按视频共享，缓存核验结果 5 分钟。明确受限时拒绝新建。游客可播放不代表获得版权许可。
+## 人工验收
 
-每个 BV:CID 只保存一份逐字稿、译文、总结、章节和说话人信息。不同分 P 分开处理，私人问答和问答画面按账号隔离。删除会话不删除共享资料。
+用 DEV 插件选两个视频和两个账号。[27 个候选样本](../agent/scripts/e2e/video-samples.csv)供手动选用，未逐一验证可用性。
 
-服务端遇到 412 等网络故障时，30 秒内不重复请求该视频。已有会话可继续阅读；新账号由扩展不带 Cookie 查询游客资料，后端校验分 P、播放限制和时长后建立会话，复用同一份资料。浏览器结果不写入服务端的公开性缓存，不能覆盖已有资料，也不能独立证明音频来源。
-
-音频默认选不低于 64 kbps 的最低 AAC 档，开发者可用 `VITE_AUDIO_QUALITY=high npm --prefix extension run build:local` 选择最高档。服务器按文件流上传百炼，不把目录级上传凭证交给插件。
-
-升级请先备份数据库。迁移 `0003` 会把同一用户、同一视频的历史消息归入最近使用的会话，再创建唯一索引。本机执行 `npm run dev` 和生产 Docker 启动时分别自动迁移各自的库。**扩展和后端需配套更新**：上传音频现在要求服务器发出的一次性请求标识，旧扩展无法上传新音频。
+- **转写与总结**。先读逐字稿，再等总结和人物信息。搜索原文后切到总结，点「看原文」核对章节起点和阅读位置。再次打开应复用已有资料。
+- **切换与中断**。换分 P 或关闭 B 站后仍能读原会话。上传中断后打开原视频重试，确认没有误用当前网页。断网恢复后应自动刷新状态。
+- **问答与引用**。核对原文和画面跳转。在 A 生成回答时切到 B 输入草稿，再回到 A。回答继续生成，草稿和引用各自保留。
+- **账号隔离**。重开侧栏应恢复有效会话。另一窗口退出时旧工作区同步清空。删除自己的会话后，另一账号仍可复用视频资料，看不到私人消息。
 
 ## 服务端切换模型
 
-本地在 `~/.config/bili-minutes/dev.env`、生产在服务器 `.env` 中按任务指定 `服务商:模型名`。以下是默认值：
+在本机 `dev.env` 或服务器 `.env` 中按任务选择模型。默认配置如下。
 
 ```dotenv
 CHAT_MODEL=deepseek:deepseek-flash
@@ -74,63 +81,12 @@ TRANSLATION_MODEL=deepseek:deepseek-flash
 ASR_MODEL=bailian:qwen-audio-3.1-asr-flash-filetrans
 ```
 
-- 问答、分析和翻译支持当前 `pi-ai` 目录中的 DeepSeek、OpenAI 模型。只需提供实际使用的服务商密钥。例如只换问答，设置 `CHAT_MODEL=openai:gpt-4.1-mini` 和 `OPENAI_API_KEY`，分析和翻译仍用 DeepSeek。
-- 分析同时负责总结和人物识别，需要图片输入和工具调用；问答需要工具调用；翻译需要 JSON 输出。启动时检查 LLM 型号、分析模型图片输入和所需密钥是否填写，不联网验证账号权限。
-- 转写已接入百炼文件转写协议，需 `BAILIAN_API_KEY`。`ASR_MODEL` 优先于旧的 `BAILIAN_MODEL`。只能直接替换为协议兼容的型号，实际可用性由百炼在转写时确认；新协议需要在 `agent/src/ai/asr/` 增加适配器。
+[语言模型](../agent/src/ai/models.ts)支持 pi-ai 目录中的 DeepSeek 和 OpenAI 型号。问答需要工具调用，分析还需要图片输入，翻译需要 JSON 输出。例如仅更换问答时，设置 `CHAT_MODEL=openai:gpt-4.1-mini` 和 `OPENAI_API_KEY`。联网搜索另需 `TAVILY_API_KEY`。
 
-修改后重启本地服务；Docker 部署执行 `docker compose up -d --force-recreate app`。启动日志显示各任务的模型。切换只影响新调用，不重写历史消息，也不重新生成已缓存的逐字稿、分析和译文。
+[转写](../agent/src/ai/asr/index.ts)可直接切换兼容百炼文件转写协议的型号，其他协议需新增适配器。修改后重启 DEV，生产执行 `docker compose up -d --force-recreate app`。切换只影响新调用，已有缓存继续复用。
 
 ## Langfuse 云端观测
 
-同一个 Langfuse 项目可以接收三套环境的记录。开发机在 `~/.config/bili-minutes/dev.env`、服务器在 `.env` 设置同一项目的 `LANGFUSE_BASE_URL`、`LANGFUSE_PUBLIC_KEY` 和 `LANGFUSE_SECRET_KEY`。两把密钥缺任意一把时关闭追踪。修改后重启后端即可，扩展不需要配置密钥。
+在后端配置同一项目的 `LANGFUSE_BASE_URL`、`LANGFUSE_PUBLIC_KEY` 和 `LANGFUSE_SECRET_KEY`，重启后按 **Environment** 筛选 `development`、`e2e` 或 `production`。缺少任一密钥时不追踪。
 
-- 先按 **Environment** 筛选：`npm run dev` → `development`，`npm run test:e2e` → `e2e`，生产 Compose → `production`。普通 `npm test` 不上报。
-- 再按 **Tags** 筛选：`chat` 问答、`analysis` 公共分析、`translation` 翻译；实际调用 `inspect_video` 或 `inspect_faces` 时附加 `vision`。直接命中已有总结或译文不会产生新的分析或翻译记录。
-- **Release** 默认使用 `agent/package.json` 的版本，可用 `LANGFUSE_RELEASE` 覆盖。旧记录不会自动补标。
-
-环境只用于筛选，不隔离项目成员权限或用量。开启追踪后，会话内容、逐字稿和视频画面可能上传至云端。没有启用追踪的需求时，删除对应环境的观测密钥后重启。
-
-## 持续集成（CI）
-
-向 `main` 发起或更新 PR、推送到 `main` 时，GitHub Actions 会执行两组检查。在 PR 的 **Checks** 页展开失败的步骤即可查看日志。工作流进入默认分支后，也可以在 **Actions → Bili Minutes CI → Run workflow** 手动运行。
-
-- **类型、回归与插件打包**：按锁文件安装依赖，在 Chromium 中加载扩展、模拟后端响应，再构建并校验正式版 ZIP。
-- **后端镜像与数据库升级**：在临时 PostgreSQL 17 中还原旧库，验证缺字段时健康检查返回 503、升级后返回 200，重复迁移后消息顺序、账号隔离和原总结不变；最后构建后端镜像。
-
-本地复跑（Node.js 24、Docker，首次运行先执行 `npm run setup`）：
-
-```bash
-npm test
-npm run release
-npm run test:db
-docker build --tag bili-minutes:ci ./agent
-```
-
-CI 不使用模型密钥，不连接开发库或生产库，也不发布插件或部署服务。如果 Docker 在读取 `node:24-slim` 元数据时超时，先检查镜像源连通性。真实视频、登录与付费模型仍按下节手动验证。
-
-## 回归测试
-
-完成首次配置后在仓库根目录执行。E2E 和人工测试可同时运行；二者使用同一组测试模型密钥，**真实分析会产生费用**。
-
-```bash
-npm test                          # 单元测试、类型检查、模拟 UI，无模型调用
-npm --prefix agent run test:frames # 真实公开视频独立采帧，无模型调用
-npm run test:e2e                  # 真实双账号，请保持 3101 空闲
-bash agent/scripts/e2e/run.sh 412 # 模拟后端 412，验证双账号共享转写、私人会话隔离和未核验访问拒绝
-node --env-file="$HOME/.config/bili-minutes/dev.env" agent/scripts/e2e/asr.mjs --text # 计费：85 秒样本两档对照
-```
-
-脚本启动临时 PostgreSQL 和本地后端，用两个独立 Chromium 配置加载仓库扩展，在原生侧栏注册账号并分析[同一段公开视频](https://www.bilibili.com/video/BV1mRsh6AETT/)。检查阅读位置、总结字数、聊天历史和隔离、播放跳转、并发翻译与缓存复用。依赖 B 站游客可播放该视频，不使用日常浏览器的登录状态。
-
-E2E 使用正式构建方式，不挂载本机源码。每轮独立生成数据库密码和 JWT 密钥，数据库只映射到随机本地端口。退出时清理浏览器、容器、临时卷及本轮镜像；截图和日志保存在 `artifacts/e2e/<时间>-<随机编号>/`，不纳入 Git。
-
-### 游客音轨验证（可选）
-
-在仓库根目录运行。每轮从 B 站读取三条公开样本，约 45 MB，不登录、不落盘、不调用模型。服务器命令中的 `your-server` 换成已授权的 SSH 别名，远端需要 Node.js 24，无需部署项目。
-
-```bash
-node agent/scripts/e2e/audio.mjs --decode  # 本地安装 FFmpeg，核对完整解码时长
-ssh your-server 'node --input-type=module' < agent/scripts/e2e/audio.mjs
-```
-
-按 `BV:CID` 对比字节数与 SHA256。相同表示两端本次拿到相同内容；服务器默认只校验传输，不执行解码。失败时先区分视频资料、游客播放、音轨下载三个环节，不能单凭一次报错断定需要登录或 IP 受限。建议不同时段复测后，再决定是否改为服务端获取音轨。
+按 **Tags** 找 `chat`、`analysis`、`translation` 或 `vision`。`chat.turn` 用会话 ID 作为 Session，`video.analyze` 和 `video.translate` 可按视频 ID 关联。环境筛选不隔离成员权限或用量，追踪可能包含对话、逐字稿和原始画面。

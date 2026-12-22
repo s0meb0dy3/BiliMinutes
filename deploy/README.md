@@ -1,8 +1,10 @@
 # 单机 Docker 部署
 
-## 准备
+本页适用于使用自己服务器和密钥的部署者。直接使用官方服务请看[插件安装](../README.md#安装与使用)。本地开发请看[开发指南](../docs/development.md)。
 
-需要 Docker 和 Docker Compose。
+## 首次部署
+
+服务器准备 Docker 和 Docker Compose，在终端执行以下命令。
 
 ```bash
 git clone https://github.com/s0meb0dy3/BiliMinutes.git
@@ -11,54 +13,42 @@ cp deploy/production.env.example .env
 chmod 600 .env
 ```
 
-编辑 `.env`，至少填写：
-
-- `DEEPSEEK_API_KEY`
-- `BAILIAN_API_KEY`
-- `JWT_SECRET`
-- `POSTGRES_PASSWORD`
-
-## 启动
+在 `.env` 填写正式的 `DEEPSEEK_API_KEY` 和 `BAILIAN_API_KEY`。分别运行 `openssl rand -hex 32` 为 `JWT_SECRET` 和 `POSTGRES_PASSWORD` 生成不同的值。确认 `BILI_DATA_DIR` 指向持久化媒体目录。
 
 ```bash
 docker compose up -d --build
-curl http://127.0.0.1:3100/health
+curl -f http://127.0.0.1:3100/health
 ```
 
-容器启动时会自动执行数据库迁移。Postgres 不开放主机端口，app 只监听
-`127.0.0.1:3100`，公网请求由 Nginx 或 Caddy 转发。
+容器启动时自动迁移数据库。默认只有应用端口绑定本机，PostgreSQL 只在容器网络内可访问。服务就绪后，将域名的 HTTPS `/api/` 路径转发到 `http://127.0.0.1:3100/`。参考 [Nginx 配置](nginx/bili-minutes-api.conf)设置 SSE、音频上传和超时。
 
-## 更新
+## 构建配套扩展
+
+在装有 Node.js 24 的开发机上，使用与后端相同版本的代码。将示例地址换成自己的 HTTPS API 地址，在仓库根目录执行以下命令。
+
+```bash
+npm --prefix extension ci
+VITE_API_BASE=https://your-domain.com/api npm run release
+```
+
+命令只在本地生成 `dist/extension` 和 ZIP。打开 `chrome://extensions`，开启开发者模式，点击「加载已解压的扩展程序」，选择 `dist/extension`。
+
+## 上线顺序
+
+1. 完成[回归测试与 CI](../docs/development.md#回归测试与-ci)、真实 E2E 和人工验收。确认后端与扩展版本一致。
+2. **更新前备份数据库和媒体目录**，确认生产密钥、旧版本和备份可用。旧扩展不支持一次性音频请求，跨版本更新前通知用户同步升级。
+3. 在服务器执行下方更新命令，查看迁移日志，等待 `/health` 返回 200。
+4. 用正式扩展验证新视频上传、转写、总结、问答和画面回传，再发布 ZIP。
+
+## 更新命令
+
+从旧库升级时，[迁移 0003](../agent/drizzle/0003_unique_user_video.sql) 会合并同一账号在同一视频下的重复会话。[迁移 0004](../agent/drizzle/0004_video_chapters.sql) 保留旧总结，不自动补章节。请先完成[上线前备份](#上线顺序)。
 
 ```bash
 git pull --ff-only
 docker compose up -d --build
 docker compose logs --tail=100 app
+curl -f http://127.0.0.1:3100/health
 ```
 
-`docker compose down` 不会删除 Postgres 数据卷，也不会删除 `data/` 目录。
-
-## 反向代理
-
-把域名反向代理到：
-
-```text
-http://127.0.0.1:3100
-```
-
-SSE 和音频上传的 Nginx 配置示例见 `deploy/nginx/bili-minutes-api.conf`。
-
-## 扩展连接
-
-本地验收用 `npm run dev` 和 `dist/extension-local`，测试密钥仅存放在 `~/.config/bili-minutes/dev.env`。
-正式打包在仓库根目录执行 `npm --prefix extension ci`、`npm run release`。自部署时改用
-`VITE_API_BASE=https://your-domain.com/api npm run release`。该命令只生成 `dist/extension` 和 ZIP，不会连接服务器部署。
-
-请使用 Node.js 24，将示例地址换成自己的 HTTPS API 地址。打开 `chrome://extensions`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择 `dist/extension`，而不是源码目录 `extension`。
-
-## 上线顺序
-
-1. `npm test` → `npm run test:e2e` → 使用 DEV 插件人工验收，确认后再提交、推送。
-2. 使用同一版本的后端和扩展，先备份生产数据库和媒体目录，确认服务器 `.env` 已填写正式密钥。
-3. 旧扩展不支持新版一次性音频请求。安排升级窗口并通知用户，或先完成兼容改造；不要直接覆盖正在使用的旧服务。
-4. 按上面的更新步骤部署后端，检查迁移和 `/health`，用正式包验证新视频上传、问答和画面回传，成功后再发布 ZIP。
+`docker compose down` 会保留数据库卷和挂载的媒体目录。不要在生产环境用 `down -v` 删除数据卷。
