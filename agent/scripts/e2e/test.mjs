@@ -1,10 +1,10 @@
 import { browser, closeBrowsers } from './browser.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { pool } from '../../src/db/index.ts';
 
 function calls() {
-  const log = readFileSync(`${process.argv[2]}/server.log`, 'utf8');
+  const log = execFileSync('docker', ['logs', process.env.E2E_APP_ID], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return { asr: log.match(/^E2E ASR/gm)?.length ?? 0, model: log.match(/^E2E LLM/gm)?.length ?? 0 };
 }
 

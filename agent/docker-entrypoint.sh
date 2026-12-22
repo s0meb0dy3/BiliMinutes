@@ -7,4 +7,4 @@ echo "运行数据库迁移..."
 npm run db:migrate
 
 echo "启动 Bili Minutes 后端..."
-exec node src/server.ts
+exec node "$@" src/server.ts
