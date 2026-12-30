@@ -13,6 +13,9 @@ export interface Video {
   analysisStatus: 'idle' | 'running' | 'failed' | 'ready';
   hasTranscript: boolean;
   summary: string | null;
+  summaryFocus?: string | null;
+  highlights?: { text: string; cueId: string }[] | null;
+  durationMs?: number;
   chapters?: { title: string; cueId: string }[] | null;
   error: string | null;
 }
@@ -25,6 +28,7 @@ export interface Cue {
 }
 export interface Quote { text: string; cueIds: string[]; startMs: number }
 export type Labels = Record<string, string>;
+export type Speakers = Record<string, { name: string; avatar: string; named: boolean }>;
 export interface Transcript {
   cues: Cue[];
   speakers: Labels;

@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { apiFetch, apiJson } from '../api';
-import { formatTime, type Labels, type Transcript, type Quote } from '../types';
+import { apiJson } from '../api';
+import { formatTime, type Labels, type Speakers, type Transcript, type Quote } from '../types';
 import { ChevronDown, ChevronUp, Languages, LocateFixed, MessageCircle, Play, Search, X } from '@lucide/vue';
 import { useSearch } from '../video/useSearch';
-import { initialAvatar } from '../lib/avatar.js';
 import { paragraphize, activeCueAt } from '../lib/transcript.js';
 
-const props = defineProps<{ videoId: string; transcript?: Transcript; time?: number; hidden: boolean }>();
+const props = defineProps<{ videoId: string; transcript?: Transcript; speakers: Speakers; time?: number; hidden: boolean }>();
 const emit = defineEmits<{ seek: [ms: number]; error: [message: string]; ask: [quote: Quote] }>();
 const reader = ref<HTMLElement>();
 const follow = ref(true);
@@ -17,7 +16,6 @@ const translated = shallowRef<Labels>();
 const translations = computed(() => translated.value ?? props.transcript?.translations?.['zh-CN']);
 const paragraphs = computed(() => paragraphize(props.transcript?.cues ?? []));
 const active = computed(() => props.time === undefined ? null : activeCueAt(props.transcript?.cues ?? [], props.time));
-const avatars = ref<Labels>({});
 const selected = ref<Quote>();
 const { query, matches, cursor, move } = useSearch(reader, follow, () => [props.transcript, bilingual.value]);
 const located = ref<string>();
@@ -74,32 +72,6 @@ function ask() {
   selected.value = undefined;
 }
 watch(() => props.hidden, () => { selected.value = undefined; });
-
-// 人物发布时只更新署名和头像，不替换阅读容器。
-const speakers = computed(() => {
-  const ids = new Set(props.transcript?.cues.map(cue => cue.speakerId));
-  return Object.fromEntries([...ids].map((id, index) => {
-    const label = /^\d+$/.test(id) ? String(Number(id) + 1) : String.fromCharCode(65 + index % 26);
-    const name = props.transcript?.speakers[id];
-    return [id, { name: name || `说话人 ${label}`, avatar: initialAvatar(name?.trim()[0] || label, `speaker-${id}`) }];
-  }));
-});
-watch(() => props.transcript?.avatars, (files, _, cleanup) => {
-  const controller = new AbortController();
-  cleanup(() => {
-    controller.abort();
-    Object.values(avatars.value).forEach(url => URL.revokeObjectURL(url));
-    avatars.value = {};
-  });
-  for (const [id, file] of Object.entries(files ?? {})) {
-    void apiFetch(`/videos/${props.videoId}/files/${file}`, { signal: controller.signal })
-      .then(async result => {
-        if (!result.ok) return;
-        const blob = await result.blob();
-        if (!controller.signal.aborted) avatars.value[id] = URL.createObjectURL(blob);
-      }).catch(() => {});
-  }
-}, { immediate: true });
 
 async function translate() {
   if (translations.value) {
@@ -159,7 +131,7 @@ function jump(event: MouseEvent) {
     <div v-if="transcript" ref="reader" class="reader transcript" @wheel.passive="follow = false" @touchmove.passive="follow = false" @click="jump" @mouseup="selectText" @keyup="selectText">
       <article v-for="part in paragraphs" :key="part.id" class="paragraph" :class="{ 'active-paragraph': part.cues.some(cue => cue.id === active) }">
         <div class="paragraph-meta">
-          <span class="avatar"><img class="avatar-image" alt="" :src="avatars[part.speakerId] || speakers[part.speakerId].avatar"></span>
+          <span class="avatar"><img class="avatar-image" alt="" :src="speakers[part.speakerId].avatar"></span>
           <span class="person-name">{{ speakers[part.speakerId].name }}</span>
           <button class="timestamp" :data-time-ms="part.startMs" :title="`从 ${formatTime(part.startMs)} 播放`"><Play :size="11" fill="currentColor"/>{{ formatTime(part.startMs) }}</button>
         </div>

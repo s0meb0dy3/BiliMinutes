@@ -42,11 +42,15 @@ sequenceDiagram
 
 [侧栏](../extension/src/Workspace.vue)把阅读会话和浏览器活动页分开管理。切换标签页不会切走会话。[视频状态](../extension/src/video/useVideo.ts)用 `hasTranscript` 判断能否阅读，独立显示 `analysisStatus`。总结失败时，已保存的逐字稿仍可用。
 
+[总结页](../extension/src/views/Summary.vue)先展示概述和核心看点。看点跳到原话，章节跳到开头，「看原文」只定位转写。旧视频继续使用原有摘要，不重新分析。
+
+[章节缩略图](../extension/src/video/preview.ts)在章节进入视野时按会话的 `BV:CID` 匿名读取 B 站进度条预览。优先取本章第一条看点的原句中点，没有看点时取本章三分之一处。侧栏在本地裁图，不上传到后端。缺图时仍可通过章节时间跳转。
+
 ## 两个 Agent 如何工作
 
 [pi-agent-core](../agent/src/agent.ts) 分别为两个任务创建 Agent。模型配置见[开发指南](development.md#服务端切换模型)。
 
-- **分析**读取整份逐字稿，通过[分析工具](../agent/src/analysis/tools.ts)查看人物、选择头像和命名说话人。章节引用起始句 ID，播放时间取自原文。所有修改先写草稿，再[一起发布](../agent/src/analysis/publish.ts)。
+- **分析**读取整份逐字稿，通过[分析工具](../agent/src/analysis/tools.ts)查看人物、选择头像和命名说话人。同一次分析提交概述、强调短语、看点和章节。看点与章节分别引用原句 ID，播放时间取自逐字稿。所有修改先写草稿，再[一起发布](../agent/src/analysis/publish.ts)。
 - **问答**先[核对会话归属](../agent/src/routes/chat.ts)，再按问题[搜索或阅读原文](../agent/src/chat/evidence.ts)，必要时查看画面或联网搜索。回答可以引用本轮查到的句子，不能改写共享资料。
 
 例如用户在 00:04 问「第 63 秒的板书和前面讲的内容有什么关系？」。问答 Agent 可以[请求 01:03 的画面](../agent/src/chat/vision.ts)，再查阅附近的原文。发送时的播放位置和需要查证的时间点可以不同。

@@ -95,7 +95,17 @@ try {
   const after = await second.read(reader);
   const summary = await first.read(doc => doc.querySelector('.reader-text').textContent);
   assert.equal(await second.read(doc => doc.querySelector('.reader-text').textContent), summary);
-  assert.ok([...summary].length >= 100 && [...summary].length <= 200);
+  assert.ok([...summary].length > 0 && [...summary].length <= 60);
+  // 分别对照落库的看点和原句时间，避免两个侧栏同时漏显示仍能通过。
+  const { rows: [saved] } = await pool.query('select highlights, cues from videos join transcripts on transcripts.video_id = videos.id');
+  const highlights = saved.highlights.map(point => ({
+    text: point.text, ms: saved.cues.find(cue => cue.id === point.cueId).startMs,
+  }));
+  assert.ok(highlights.length <= 4);
+  const points = doc => [...doc.querySelectorAll('.summary-point')].map(node => ({
+    text: node.querySelector('span').textContent, ms: Number(node.dataset.timeMs),
+  }));
+  for (const user of [first, second]) assert.deepEqual(await user.read(points), highlights);
   assert.equal(calls().asr, 1);
   const analysisEvents = await Promise.all([first, second].map(user => user.page.evaluate(() => window.playerEvents)));
   console.log('分析期间两位用户的播放器事件', analysisEvents);
@@ -116,7 +126,7 @@ try {
   await seek(first, '.source-row');
   await first.click('#tab-summary');
   await first.wait(doc => !!doc.querySelector('.chapter'));
-  await first.shot('chapters');
+  if (highlights.length) await seek(first, '.summary-point');
   const playerBefore = await first.page.evaluate(() => document.querySelector('.bpx-player-video-wrap video').currentTime);
   await first.click('.chapter-row:last-child .read-chapter');
   await first.wait(doc => !!doc.querySelector('#transcript-host:not([hidden]) .sentence.located'));
@@ -124,6 +134,7 @@ try {
   await first.click('#tab-summary');
   await seek(first, '.chapter-row:last-child .chapter');
   await first.wait(doc => !!doc.querySelector('.chapter-row:last-child[aria-current="time"]'));
+  await first.shot('chapters');
   console.log('通过：看原文不改变播放进度，播放章节后同步高亮');
   await first.click('#tab-transcript');
   await first.wait(doc => !!doc.querySelector('.sentence'));

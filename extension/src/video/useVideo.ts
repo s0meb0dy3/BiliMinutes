@@ -1,6 +1,7 @@
 import { computed, onUnmounted, ref, shallowRef, watch, type Ref } from 'vue';
 import { apiFetch, apiJson, readEvents } from '../api';
-import type { Conversation, Transcript, Video } from '../types';
+import type { Conversation, Labels, Speakers, Transcript, Video } from '../types';
+import { initialAvatar } from '../lib/avatar.js';
 import { captureFaces, uploadAudio } from './media';
 
 // 分析连接可以跨会话继续工作，只有当前阅读的视频需要轮询。
@@ -9,7 +10,6 @@ export function useVideo(current: Ref<Conversation | null>, notify: (message: st
   const video = shallowRef<Video>();
   const readError = ref('');
   const transcript = shallowRef<Transcript>();
-  const cueMap = computed(() => new Map(transcript.value?.cues.map(cue => [cue.id, cue.startMs])));
   const revision = ref(0);
   const videoId = computed(() => current.value?.videoId);
   const refresh = () => { revision.value++; };
@@ -19,6 +19,34 @@ export function useVideo(current: Ref<Conversation | null>, notify: (message: st
     readError.value = '';
     transcript.value = undefined;
   }, { flush: 'sync' });
+
+  // 总结与转写共用一份署名和头像，分析发布前先显示默认人物。
+  const avatars = ref<Labels>({});
+  const speakers = computed<Speakers>(() => {
+    const ids = new Set(transcript.value?.cues.map(cue => cue.speakerId));
+    return Object.fromEntries([...ids].map((id, index) => {
+      const label = /^\d+$/.test(id) ? String(Number(id) + 1) : String.fromCharCode(65 + index % 26);
+      const name = transcript.value?.speakers[id];
+      const avatar = avatars.value[id] || initialAvatar(name?.trim()[0] || label, `speaker-${id}`);
+      return [id, { name: name || `说话人 ${label}`, avatar, named: Boolean(name) }];
+    }));
+  });
+  watch(() => transcript.value?.avatars, (files, _, cleanup) => {
+    const controller = new AbortController();
+    cleanup(() => {
+      controller.abort();
+      Object.values(avatars.value).forEach(url => URL.revokeObjectURL(url));
+      avatars.value = {};
+    });
+    for (const [id, file] of Object.entries(files ?? {})) {
+      void apiFetch(`/videos/${videoId.value}/files/${file}`, { signal: controller.signal })
+        .then(async result => {
+          if (!result.ok) return;
+          const blob = await result.blob();
+          if (!controller.signal.aborted) avatars.value[id] = URL.createObjectURL(blob);
+        }).catch(() => {});
+    }
+  });
 
   watch([videoId, revision], ([id], _, cleanup) => {
     if (!id) return;
@@ -78,5 +106,5 @@ export function useVideo(current: Ref<Conversation | null>, notify: (message: st
   }
 
   onUnmounted(() => runs.forEach(controller => controller.abort()));
-  return { video, transcript, cueMap, analyze, refresh, readError };
+  return { video, transcript, speakers, analyze, refresh, readError };
 }

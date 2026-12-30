@@ -5,9 +5,15 @@ import { fmtTime, videoInfoTool } from "../video/context.ts";
 
 type CaptureFaces = (range: FaceRange) => Promise<InspectFacesResult>;
 
-export interface AnalysisDraft {
+interface Summary {
   summary: string;
-  chapters?: { title: string; cueId: string }[];
+  summaryFocus?: string;
+  highlights: { text: string; cueId: string }[];
+  chapters: { title: string; cueId: string }[];
+}
+
+export interface AnalysisDraft extends Partial<Summary> {
+  summary: string;
   cueIds?: string[];
   speakerIds: string[];
   labels: Record<string, string>;
@@ -21,13 +27,21 @@ export function createAnalysisTools(videoId: string, draft: AnalysisDraft, captu
   const updateSummary: AgentTool = {
     name: "update_summary",
     label: "更新摘要",
-    description: "提交 100~200 字中文总结和章节。按内容转折划分，第一章从第 1 句开始。每章给出简短标题和真实的起始句编号，严格递增。",
+    description: "提交中文概述、核心看点和章节。看点和章节分别按逐字稿顺序引用真实句子编号。第一章从首句开始。",
     parameters: {
       type: "object",
       additionalProperties: false,
-      required: ["summary", "chapters"],
+      required: ["summary", "highlights", "chapters"],
       properties: {
-        summary: { type: "string", minLength: 1 },
+        summary: { type: "string", minLength: 1, maxLength: 60, description: "用 30～60 字概括主线和关键发现，短片可以更短" },
+        summaryFocus: { type: "string", description: "直接摘自概述的一处短语，最多 16 字" },
+        highlights: { type: "array", maxItems: 4, description: "通常 3 条，信息不足可留空", items: {
+          type: "object", required: ["text", "cueId"], additionalProperties: false,
+          properties: {
+            text: { type: "string", minLength: 1, maxLength: 36, description: "一句具体看点，尽量在 24 字内" },
+            cueId: { type: "string", description: "支撑该看点的原话起始句编号" },
+          },
+        } },
         chapters: { type: "array", minItems: 1, maxItems: 20, items: {
           type: "object", required: ["title", "cueId"], additionalProperties: false,
           properties: { title: { type: "string", minLength: 1 }, cueId: { type: "string" } },
@@ -35,15 +49,25 @@ export function createAnalysisTools(videoId: string, draft: AnalysisDraft, captu
       },
     },
     execute: async (_toolCallId, params) => {
-      const summary = String((params as any).summary ?? "").trim();
-      // 让模型按实际字数改写，避免直接截断最后一句。
+      const input = params as Summary;
+      const summary = input.summary.trim();
+      const focus = input.summaryFocus?.trim();
+      const { chapters, highlights } = input;
       const length = [...summary].length;
-      if (length < 100 || length > 200) {
-        throw new Error(`总结当前为 ${length} 字，请改写为 100~200 字（含标点）后重新调用 update_summary`);
+      if (!length || length > 60) {
+        throw new Error(`概述当前为 ${length} 字，请用 1～60 字写清主线和关键发现`);
       }
-      const { chapters } = params as { chapters: { title: string; cueId: string }[] };
-      // 先验证所有章节再写入草稿，避免一次失败覆盖已生成的内容。
+      // 先验证两组引用，全部有效才更新草稿。看点可以落在章节中间。
+      if (!Array.isArray(highlights) || highlights.length > 4) throw new Error("请提供 0～4 条核心看点");
       let previous = -1;
+      for (const point of highlights) {
+        const index = draft.cueIds?.indexOf(point.cueId) ?? -1;
+        if (!point.text.trim() || [...point.text].length > 36 || index <= previous) {
+          throw new Error("看点须在 36 字内，按顺序引用已有且不重复的句子编号");
+        }
+        previous = index;
+      }
+      previous = -1;
       if (!chapters?.length) throw new Error("请提供章节");
       for (const chapter of chapters) {
         const index = draft.cueIds?.indexOf(chapter.cueId) ?? -1;
@@ -54,6 +78,8 @@ export function createAnalysisTools(videoId: string, draft: AnalysisDraft, captu
       }
       draft.chapters = chapters;
       draft.summary = summary;
+      draft.summaryFocus = focus && [...focus].length <= 16 && summary.includes(focus) ? focus : undefined;
+      draft.highlights = highlights;
       return { content: [{ type: "text", text: "已保存摘要" }], details: { saved: true } };
     },
   };

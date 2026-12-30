@@ -13,6 +13,37 @@ try {
   const page = context.pages()[0];
   const title = '从零理解 Transformer 的注意力机制';
   const conversation = { id: 'chat', videoId: 'video', videoKey: 'BVdemo:2', videoTitle: title, title };
+  // 两张 2×2 拼图。第一张第 2 格为黑帧，第二张加载失败。
+  const previews = [];
+  await context.route('https://api.bilibili.com/x/player/videoshot**', route => {
+    previews.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ json: { code: 0, data: {
+      index: [0, 0, 5, 10, 21, 45, 65], img_x_len: 2, img_y_len: 2, img_x_size: 160, img_y_size: 90,
+      image: ['//bimp.hdslb.com/test-1.png', '//bimp.hdslb.com/test-2.png'],
+    } } });
+  });
+  const sheets = [];
+  const sheet = await page.evaluate(() => {
+    const grid = document.createElement('canvas');
+    grid.width = 320;
+    grid.height = 180;
+    const ctx = grid.getContext('2d');
+    ctx.fillRect(0, 0, 320, 180);
+    for (const [x, color, text] of [[0, '#50358f', 'Query'], [160, '#206553', 'Key']]) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, 90, 160, 90);
+      ctx.fillStyle = 'white';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText(text, x + 12, 130);
+    }
+    return grid.toDataURL().split(',')[1];
+  });
+  await context.route('https://bimp.hdslb.com/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    sheets.push(path);
+    if (path === '/test-2.png') return route.abort();
+    return route.fulfill({ contentType: 'image/png', body: Buffer.from(sheet, 'base64'), headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
   const responses = {
     '/health': { ok: true, apiVersion: 2 },
     '/auth/me': { user: { id: 'one', email: 'test@example.com' } },
@@ -64,7 +95,11 @@ try {
   const cues = lines.map((text, index) => ({ id: String(index + 1), text, speakerId: String(index % 2), startMs: index * 12000, endMs: (index + 1) * 12000 }));
   responses['/videos/video/transcript'] = { transcript: { cues, speakers: { 0: '主持人', 1: '陈老师' }, avatars: {}, translations: {} } };
   responses['/videos/video'].video = { status: 'ready', analysisStatus: 'ready', hasTranscript: true,
-    summary: '注意力机制让模型根据上下文，判断一句话里哪些词更重要。视频以“小猫跳上沙发”为例，解释了代词如何找到它指代的对象，再用查询、键和值三个向量，拆解从计算相似度到加权求和的过程。',
+    durationMs: 72000,
+    summary: '“它”指小猫还是沙发？注意力机制让模型根据上下文，给相关的词更高的权重。',
+    summaryFocus: '根据上下文',
+    highlights: [{ text: '沙发不会累，所以“它”指小猫。', cueId: '3' },
+      { text: '查询向量表达了要找的信息。', cueId: '5' }, { text: '归一化后的权重用于加权求和。', cueId: '6' }],
     chapters: [{ title: '人是怎么分配注意力的？', cueId: '1' }, { title: '代词与上下文', cueId: '2' }, { title: '查询、键与值', cueId: '4' }, { title: '从相似度到加权求和', cueId: '6' }] };
   await page.setViewportSize({ width: 420, height: 820 });
   await page.click('#tab-transcript');
@@ -73,14 +108,28 @@ try {
   mkdirSync(out, { recursive: true });
   const shot = name => page.screenshot({ path: `${out}/${name}.png` });
   await shot('after');
+  assert.equal(previews.length, 0, '只读转写时不取预览图');
   await page.click('#tab-summary');
+  await page.locator('.chapter canvas[data-ready]').nth(1).waitFor();
+  assert.deepEqual(Object.fromEntries(previews[0]), { bvid: 'BVdemo', cid: '2', index: '1' });
+  const colors = await page.locator('.chapter canvas[data-ready]').evaluateAll(nodes =>
+    nodes.map(c => [...c.getContext('2d').getImageData(1, 1, 1, 1).data]));
+  assert.deepEqual(colors, [[80, 53, 143, 255], [32, 101, 83, 255]]);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.chapter canvas[data-ready]')).opacity === '1');
   await shot('summary');
+  assert.equal(await page.locator('.reader-text').textContent(), responses['/videos/video'].video.summary);
+  assert.equal(await page.locator('.reader-text mark').textContent(), '根据上下文');
+  assert.equal(await page.locator('.summary-duration').textContent(), '01:12');
+  assert.deepEqual(await page.locator('.summary-speaker').allTextContents(), ['主持人', '陈老师']);
+  assert.deepEqual(await page.locator('.summary-point time').allTextContents(), ['00:24', '00:48', '01:00']);
+  assert.equal(await page.locator('.chapter-timeline span').count(), 4);
   assert.deepEqual(await page.locator('.chapter time').allTextContents(), ['00:00', '00:12', '00:36', '01:00']);
   // 只验证复制内容，不改动测试机的系统剪贴板。
   await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copiedNotes = text; }; });
   await page.getByRole('button', { name: '复制笔记' }).click();
   assert.equal(await page.evaluate(() => window.copiedNotes), responses['/videos/video'].video.summary +
-    '\n\n00:00  人是怎么分配注意力的？\n00:12  代词与上下文\n00:36  查询、键与值\n01:00  从相似度到加权求和');
+    '\n\n核心看点\n00:24  沙发不会累，所以“它”指小猫。\n00:48  查询向量表达了要找的信息。\n01:00  归一化后的权重用于加权求和。' +
+    '\n\n视频章节\n00:00  人是怎么分配注意力的？\n00:12  代词与上下文\n00:36  查询、键与值\n01:00  从相似度到加权求和');
   await page.getByRole('button', { name: '看原文：查询、键与值' }).click();
   await page.waitForSelector('.sentence.located[data-cue-id="4"]');
   assert.equal(await page.locator('#transcript-actions button').first().getAttribute('aria-pressed'), 'false');
@@ -96,6 +145,9 @@ try {
   await shot('search');
   await page.click('#tab-summary');
   await page.click('#tab-transcript');
+  assert.equal(previews.length, 1);
+  assert.deepEqual(sheets, ['/test-1.png', '/test-2.png']);
+  console.log('通过：按分 P 加载章节图，黑帧换图，缺图仍可读原文，切页不重复请求');
   assert.equal(await counter.textContent(), '2/3');
   await search.press('Shift+Enter');
   assert.equal(await counter.textContent(), '1/3');
@@ -286,7 +338,7 @@ try {
     await page.setViewportSize({ width, height: 600 });
     for (const tab of ['summary', 'transcript']) {
       await page.click(`#tab-${tab}`);
-      const overflow = await page.locator(`#${tab}-host`).evaluate(host => [host, ...host.querySelectorAll('.reader,.reading-tools,.chapter-row')]
+      const overflow = await page.locator(`#${tab}-host`).evaluate(host => [host, document.querySelector('#right-tabs'), ...host.querySelectorAll('.reader,.reading-tools,.chapter-row,.summary-point')]
         .some(node => node.scrollWidth > node.clientWidth + 1));
       assert.equal(overflow, false, `${width}px ${tab} 横向溢出`);
     }
@@ -302,11 +354,21 @@ try {
     chrome.scripting.executeScript = async ({ args }) => {
       if (!args) return [{ result: { key: 'BVdemo:2', title: '测试' } }];
       if (args.length === 1) return [{ result: { timeMs: 5000, paused: true } }];
+      // 跳转的第二个参数是毫秒数，画面采集的第二个参数是时间数组。
+      if (typeof args[1] === 'number') { window.lastSeek = args; return [{ result: true }]; }
       const dataUrl = document.createElement('canvas').toDataURL('image/jpeg');
       return [{ result: { frames: [{ timeMs: 5000, dataUrl }] } }];
     };
   });
   await page.waitForSelector('.playback-context', { timeout: 5000 });
+  await page.click('#tab-summary');
+  await page.locator('.summary-point').first().click();
+  await page.waitForFunction(() => window.lastSeek);
+  assert.deepEqual(await page.evaluate(() => window.lastSeek), ['BVdemo:2', 24000, true]);
+  await page.locator('.chapter').nth(1).click();
+  await page.waitForFunction(() => window.lastSeek[1] === 12000);
+  await page.click('#tab-chat');
+  console.log('通过：同一章节的看点跳到原话，章节跳到开头');
   const callbacks = [];
   await page.route('**/videos/video/frames', route => {
     callbacks.push(route.request().postDataJSON());

@@ -24,7 +24,10 @@ export async function publishAnalysis(videoId: string, draft: AnalysisDraft) {
         await tx.insert(files).values({ videoId, kind: "avatar", path, label: speakerId, size: bytes.length });
       }
       await tx.update(transcripts).set({ speakers: sql`coalesce(${transcripts.speakers}, '{}'::jsonb) || ${JSON.stringify(draft.labels)}::jsonb` }).where(eq(transcripts.videoId, videoId));
-      await tx.update(videos).set({ summary: draft.summary, chapters: draft.chapters }).where(eq(videos.id, videoId));
+      await tx.update(videos).set({
+        summary: draft.summary, summaryFocus: draft.summaryFocus ?? null,
+        highlights: draft.highlights, chapters: draft.chapters,
+      }).where(eq(videos.id, videoId));
     });
   } catch (err) {
     await Promise.all(created.map((path) => rm(path, { force: true })));

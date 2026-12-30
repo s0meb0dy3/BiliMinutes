@@ -20,7 +20,9 @@ export const videos = pgTable("videos", {
   title: text("title"),
   status: text("status"),                           // awaiting_audio / audio_ready / transcribing / ready / failed
   error: text("error"),
-  summary: text("summary"),                         // 中文摘要（Agent update_summary 写入）
+  summary: text("summary"),                         // 中文概述，保留旧版的完整摘要
+  summaryFocus: text("summary_focus"),              // 概述中要强调的连续短语
+  highlights: jsonb("highlights").$type<{ text: string; cueId: string }[]>(), // 看点定位到原话
   chapters: jsonb("chapters").$type<{ title: string; cueId: string }[]>(), // 章节起点引用逐字稿，不保存模型生成的时间
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
