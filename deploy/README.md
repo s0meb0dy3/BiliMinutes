@@ -42,7 +42,7 @@ VITE_API_BASE=https://your-domain.com/api npm run release
 
 ## 更新命令
 
-从旧库升级时，[迁移 0003](../agent/drizzle/0003_unique_user_video.sql) 会合并同一账号在同一视频下的重复会话。[迁移 0004](../agent/drizzle/0004_video_chapters.sql) 保留旧总结，不自动补章节。请先完成[上线前备份](#上线顺序)。
+从旧库升级时，[迁移 0003](../agent/drizzle/0003_unique_user_video.sql) 会合并同一账号在同一视频下的重复会话。[迁移 0004](../agent/drizzle/0004_video_chapters.sql) 和[迁移 0005](../agent/drizzle/0005_summary_highlights.sql) 保留旧总结，不自动补章节或核心看点。请先完成[上线前备份](#上线顺序)。
 
 ```bash
 git pull --ff-only

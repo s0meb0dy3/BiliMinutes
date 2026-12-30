@@ -36,6 +36,13 @@
       "when": 1797228104309,
       "tag": "0004_video_chapters",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798625449877,
+      "tag": "0005_summary_highlights",
+      "breakpoints": true
     }
   ]
 }

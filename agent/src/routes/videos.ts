@@ -21,7 +21,10 @@ const translating = new Map<string, Promise<Record<string, string>>>();
 
 // 对外只暴露需要的字段
 function pickVideo(v: typeof videos.$inferSelect) {
-  return { id: v.id, sourceKey: v.sourceKey, title: v.title, status: v.status, summary: v.summary, chapters: v.chapters, error: v.error };
+  const { id, sourceKey, title, status, summary, summaryFocus, highlights, chapters, error } = v;
+  const duration = (v.context as { duration?: number } | null)?.duration;
+  return { id, sourceKey, title, status, summary, summaryFocus, highlights, chapters, error,
+    durationMs: duration ? duration * 1000 : undefined };
 }
 
 export async function videosRoutes(app: FastifyInstance) {

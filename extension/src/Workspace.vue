@@ -49,7 +49,7 @@ function notify(message: string) {
 }
 
 const { page, context, position, seek, sync } = usePlayback();
-const { video, transcript, cueMap, analyze, refresh, readError } = useVideo(current, notify);
+const { video, transcript, speakers, analyze, refresh, readError } = useVideo(current, notify);
 const transcriptView = ref<InstanceType<typeof TranscriptView>>();
 function readChapter(cueId: string) {
   navigate(current.value, 'transcript');
@@ -179,8 +179,9 @@ watch([view, current], ([tab, item], _, cleanup) => {
           :time="item.id === current?.id ? time : undefined" @seek="jump" @refresh="item.id === current?.id && refresh()"
           @retain="keep => keep ? retained.add(item.id) : retained.delete(item.id)" />
         <template v-if="current" :key="current.id">
-          <Summary :hidden="view !== 'summary'" :video="video" :cue-map="cueMap" :time="time" @read="readChapter" @seek="jump" @retry="retry" />
-          <TranscriptView ref="transcriptView" :hidden="view !== 'transcript'" :video-id="current.videoId" :transcript="transcript"
+          <Summary :hidden="view !== 'summary'" :video-key="current.videoKey" :video="video" :cues="transcript?.cues" :speakers="speakers" :time="time"
+            @read="readChapter" @seek="jump" @retry="retry" />
+          <TranscriptView ref="transcriptView" :hidden="view !== 'transcript'" :video-id="current.videoId" :transcript="transcript" :speakers="speakers"
             :time="time" @seek="jump" @error="notify" @ask="ask" />
         </template>
         <div v-else-if="loaded" id="draft-host" class="view-host"><Draft :page="context" :busy="busy" @start="start" /></div>

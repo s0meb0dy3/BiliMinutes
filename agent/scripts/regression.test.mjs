@@ -49,6 +49,30 @@ test('长视频按关键词分页、时间和句号取证，不把整份稿送�
 });
 import { connectMedia, claimRequest, claimUpload, requestFaces, requestAudio } from '../src/media/requests.ts';
 import { visionTools } from '../src/chat/vision.ts';
+import { chapterFrames } from '../../extension/src/video/preview.ts';
+
+test('章节预览按实际时间表跨行、跨图选帧，无图时不借用下一章的画面', () => {
+  const shot = { index: [0, 0, 5, 10, 20, 25, 35, 50], img_x_len: 2, img_y_len: 2,
+    img_x_size: 160, img_y_size: 90, image: ['a', 'b'] };
+  const ranges = (...times) => times.slice(0, -1).map((ms, i) => ({ ms, endMs: times[i + 1] }));
+  const frames = chapterFrames(shot, ranges(0, 8000, 12000, 20000, 35000, 51000));
+  assert.deepEqual(frames.map(picks => picks.map(f => f.ms)), [[5000], [10000], [], [25000], [35000, 50000]]);
+  assert.deepEqual(frames[1][0], { ms: 10000, sheet: 0, x: 0, y: 90 });
+  assert.deepEqual(frames[3][0], { ms: 25000, sheet: 1, x: 0, y: 0 });
+  assert.equal(chapterFrames({ ...shot, index: [0, 0] }, ranges(0, 3000))[0][0].ms, 0);
+  assert.equal(chapterFrames({ ...shot, index: [0, 6, 12] }, ranges(0, 13000))[0][0].x, 160);
+  // 第一章的看点落在 20 秒附近，不影响下一章选图。
+  const withPoint = chapterFrames(shot, ranges(0, 24000, 51000), [19500]);
+  assert.equal(withPoint[0][0].ms, 20000);
+  assert.equal(withPoint[1][0].ms, 35000);
+});
+
+test('末章看点晚于最后一张预览图时，仍选离看点最近的一格', () => {
+  const shot = { index: [0, 0, 5, 10, 15, 20, 25], img_x_len: 10, img_y_len: 10,
+    img_x_size: 480, img_y_size: 270, image: ['a'] };
+  const [last] = chapterFrames(shot, [{ ms: 10000, endMs: 30000 }], [28000]);
+  assert.equal(last[0].ms, 25000);
+});
 
 test('私人画面只能由提问连接提供，纯文本模型只读取进度', async () => {
   const events = [];
@@ -196,23 +220,42 @@ function setup() {
   return { draft, call };
 }
 
-test('总结按字符计数，超出范围不覆盖旧草稿', async () => {
+test('短概述按字符计数，允许短片少写，拒绝空白和超长内容', async () => {
   const { draft, call } = setup();
-  for (const length of [100, 200]) {
+  const submit = summary => call('update_summary', { summary, highlights: [], chapters: [{ title: '开场', cueId: '1' }] });
+  for (const length of [12, 30, 60]) {
     const summary = '字'.repeat(length - 1) + '🎬';
-    await call('update_summary', { summary, chapters: [{ title: '开场', cueId: '1' }] });
+    await submit(summary);
     assert.equal(draft.summary, summary);
   }
   const previous = draft.summary;
-  for (const length of [99, 201, 215]) {
-    await assert.rejects(call('update_summary', { summary: '字'.repeat(length) }), /100~200/);
+  for (const summary of ['  ', '字'.repeat(61)]) {
+    await assert.rejects(submit(summary), /1～60/);
     assert.equal(draft.summary, previous);
   }
 });
 
+test('看点只引用本视频已有句子，提交失败不会覆盖可用的概述和看点', async () => {
+  const { draft, call } = setup();
+  const chapters = [{ title: '调研造车', cueId: '1' }];
+  const point = cueId => ({ cueId, text: '团队花了两三个月走访车厂。' });
+  const body = { summary: '调研改变了他对造车的看法。', summaryFocus: '调研', chapters, highlights: [point('2')] };
+  await call('update_summary', body);
+  assert.equal(draft.summaryFocus, '调研');
+  for (const highlights of [[point('4')], [point('2'), point('2')], [point('3'), point('2')],
+    [{ cueId: '2', text: ' ' }], [{ cueId: '1', text: '字'.repeat(37) }], Array(5).fill(point('1'))]) {
+    await assert.rejects(call('update_summary', { ...body, summary: '错误的更新', highlights }), /看点/);
+    assert.equal(draft.summary, body.summary);
+    assert.deepEqual(draft.highlights, body.highlights);
+  }
+  await call('update_summary', { ...body, summaryFocus: '不在原文中', highlights: [] });
+  assert.equal(draft.summaryFocus, undefined);
+  assert.deepEqual(draft.highlights, []);
+});
+
 test('章节只能从首句开始且顺序引用真实句子', async () => {
   const { draft, call } = setup();
-  const submit = ids => call('update_summary', { summary: '字'.repeat(100), chapters: ids.map(cueId => ({ title: '小节', cueId })) });
+  const submit = ids => call('update_summary', { summary: '一段访谈。', highlights: [], chapters: ids.map(cueId => ({ title: '小节', cueId })) });
   await submit(['1', '3']);
   for (const ids of [['2'], ['1', '4'], ['1', '1'], ['1', '3', '2']]) await assert.rejects(submit(ids), /章节/);
   assert.deepEqual(draft.chapters.map(item => item.cueId), ['1', '3']);

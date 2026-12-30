@@ -71,7 +71,8 @@ try {
       { email: 'first@example.com', title: '新会话', history: ['first@example.com旧会话', 'first@example.com新会话'] },
       { email: 'second@example.com', title: '旧会话', history: ['second@example.com旧会话'] },
     ]);
-    assert.deepEqual((await pool.query('SELECT summary, chapters FROM videos')).rows, [{ summary: '原有总结', chapters: null }]);
+    assert.deepEqual((await pool.query('SELECT summary, summary_focus, highlights, chapters FROM videos')).rows,
+      [{ summary: '原有总结', summary_focus: null, highlights: null, chapters: null }]);
     console.log('通过：旧库 503 → 升级后 200，重复迁移不丢失总结、消息顺序和账号隔离');
     await verifyAnalysis(pool);
   } finally {
@@ -129,12 +130,13 @@ async function verifyAnalysis(pool) {
   assert.deepEqual(await files(), []);
 
   const chapters = [{ title: '开场', cueId: '1' }];
-  const summary = '字'.repeat(100);
-  await call('update_summary', { summary, chapters });
+  const summary = '主持人欢迎嘉宾，嘉宾向大家问好。';
+  const highlights = [{ text: '嘉宾向大家问好。', cueId: '2' }];
+  await call('update_summary', { summary, summaryFocus: '欢迎嘉宾', highlights, chapters });
   await publishAnalysis(video.id, draft);
   assert.deepEqual(await speakers(), { 0: '主持人', 1: '嘉宾' });
-  const published = await pool.query('SELECT summary, chapters FROM videos WHERE id = $1', [video.id]);
-  assert.deepEqual(published.rows, [{ summary, chapters }]);
+  const published = await pool.query('SELECT summary, summary_focus, highlights, chapters FROM videos WHERE id = $1', [video.id]);
+  assert.deepEqual(published.rows, [{ summary, summary_focus: '欢迎嘉宾', highlights, chapters }]);
   const avatars = await files();
   assert.equal(avatars.length, 1);
   assert.equal(avatars[0].kind, 'avatar');
